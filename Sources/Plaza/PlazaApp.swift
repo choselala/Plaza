@@ -1,0 +1,79 @@
+import SwiftUI
+import AppKit
+import PlazaCore
+
+@main
+struct PlazaApp: App {
+    @State private var model = AppModel()
+    @State private var updater = Updater()
+
+    init() { Theme.registerFonts() }
+
+    var body: some Scene {
+        WindowGroup("Plaza") {
+            ContentView()
+                .environment(model)
+                .environment(updater)
+                .preferredColorScheme(.dark)
+                .frame(minWidth: 1100, minHeight: 720)
+                .task {
+                    updater.start()
+                    // Warm the engine once so the first play isn't a cold start (spike finding).
+                    Task.detached(priority: .background) { if let y = try? await YtDlp.current() { await y.warmUp() } }
+                }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1440, height: 900)
+        .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
+        }
+
+        MenuBarExtra("Plaza", systemImage: "play.square.stack") {
+            MenuBarMini().environment(model)
+        }
+    }
+}
+
+struct ContentView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            if let item = model.playing {
+                PlayerScreen(item: item).transition(.opacity)       // no top bar, no Québec flag during playback
+            } else {
+                VStack(spacing: 0) {
+                    TopBar()
+                    Group {
+                        switch model.mode {
+                        case .home: HomeView()
+                        case .random: RandomTenView()
+                        case .length: LengthView()
+                        case .oneAtATime: OneAtATimeView()
+                        default: ComingView(mode: model.mode)
+                        }
+                    }
+                    .transition(.opacity)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: model.playing)
+    }
+}
+
+/// Menu-bar mini: the newest few, click to open Plaza on that video.
+struct MenuBarMini: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        ForEach(model.newSinceLastOpen.prefix(5)) { i in
+            Button("\(i.creator) — \(i.title.prefix(48))") {
+                NSApp.activate()
+                model.play(i)
+            }
+        }
+        Divider()
+        Button("Open Plaza") { NSApp.activate() }
+        Button("Quit Plaza") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}

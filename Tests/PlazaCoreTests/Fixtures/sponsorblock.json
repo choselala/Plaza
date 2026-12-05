@@ -1,0 +1,7 @@
+[
+  {"videoID": "zzzzzzzzzzz", "segments": [{"category": "sponsor", "actionType": "skip", "segment": [1, 2]}]},
+  {"videoID": "abcdefghijk", "segments": [
+    {"category": "chapter", "actionType": "chapter", "segment": [120.5, 300], "description": "Part two"},
+    {"category": "sponsor", "actionType": "skip", "segment": [30.0, 75.25], "UUID": "x", "votes": 3}
+  ]}
+]

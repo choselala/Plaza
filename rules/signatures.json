@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "rules": [
+    {
+      "id": "yt-bot-check",
+      "sources": ["youtube"],
+      "match": ["sign in to confirm you're not a bot", "sign in to confirm you’re not a bot", "confirm you're not a bot"],
+      "kind": "challenge",
+      "steps": ["refreshCookies", "relay", "sitePlayer", "askAdam"],
+      "note": "Never solved or bypassed. Fresh cookie snapshot, then the m1 relay (home IP, no VPN), then the official player; if the web session itself is challenged, Adam completes it in Safari."
+    },
+    {
+      "id": "yt-js-challenge",
+      "sources": ["youtube"],
+      "match": ["challenge solving failed", "nsig extraction failed", "unable to extract", "signature extraction failed", "n challenge"],
+      "kind": "engine",
+      "steps": ["retry", "nextClient", "newerEngine", "relay", "sitePlayer"],
+      "note": "YouTube player change. The m1 canary approves a fixed yt-dlp within a day or two."
+    },
+    {
+      "id": "yt-no-formats",
+      "sources": ["youtube"],
+      "match": ["requested format is not available", "no video formats found", "no playable format", "only images are available"],
+      "kind": "engine",
+      "steps": ["nextClient", "newerEngine", "sitePlayer"],
+      "note": "SABR-only or client churn."
+    },
+    {
+      "id": "yt-signed-out",
+      "sources": ["youtube"],
+      "match": ["the playlist does not exist", "this playlist type is unviewable", "login required", "use --cookies", "cookies are no longer valid", "unable to recognize tab page"],
+      "kind": "session",
+      "steps": ["refreshCookies", "askAdam"],
+      "note": "yt-dlp reports an auth failure on Watch Later as 'playlist does not exist'. Re-import from Safari; if Safari is signed out, badge."
+    },
+    {
+      "id": "stream-expired",
+      "sources": null,
+      "match": ["http error 403", "403 forbidden", "http error 410"],
+      "kind": "network",
+      "steps": ["reresolve", "retry", "sitePlayer"],
+      "note": "Signed stream URLs are short-lived and IP-bound: re-resolve and seek back."
+    },
+    {
+      "id": "engine-timeout",
+      "sources": null,
+      "match": ["exited 15", "timed out"],
+      "kind": "engine",
+      "steps": ["retry", "newerEngine", "sitePlayer"],
+      "note": "Seen on the first resolve after install (cold start). YtDlp.warmUp() at launch prevents it."
+    },
+    {
+      "id": "rate-limited",
+      "sources": null,
+      "match": ["http error 429", "too many requests", "asked plaza to slow down"],
+      "kind": "network",
+      "steps": ["retry"],
+      "note": "Back off per Retry-After; never hammer."
+    },
+    {
+      "id": "api-invalid-grant",
+      "sources": ["youtube"],
+      "match": ["invalid_grant", "revoked plaza's api access"],
+      "kind": "session",
+      "steps": ["askAdam"],
+      "note": "One consent click in the system browser."
+    },
+    {
+      "id": "api-quota",
+      "sources": ["youtube"],
+      "match": ["quotaexceeded", "quota exceeded"],
+      "kind": "network",
+      "steps": ["retry"],
+      "note": "Serve the cache, fall back to channel RSS, resume after midnight Pacific."
+    },
+    {
+      "id": "site-challenge",
+      "sources": ["patreon", "substack", "vimeo", "pbs"],
+      "match": ["is showing a check that needs you", "cf-chl", "captcha", "just a moment", "verify you are human"],
+      "kind": "challenge",
+      "steps": ["askAdam"],
+      "note": "Open the page in the source's in-app browser; Adam completes any interactive check himself."
+    },
+    {
+      "id": "site-signed-out",
+      "sources": ["patreon", "substack", "vimeo", "pbs"],
+      "match": ["signed plaza out", "http error 401", "paywall"],
+      "kind": "session",
+      "steps": ["refreshCookies", "askAdam"],
+      "note": "Reload the session page once, then badge."
+    },
+    {
+      "id": "pbs-geo",
+      "sources": ["pbs"],
+      "match": ["not available in your region", "geo", "outside the united states"],
+      "kind": "membership",
+      "steps": ["askAdam"],
+      "note": "Message: PBS needs a U.S. or Canada connection. Show the VPN exit country."
+    },
+    {
+      "id": "membership",
+      "sources": ["patreon", "pbs", "substack"],
+      "match": ["become a patron", "join to unlock", "passport required", "upgrade to paid"],
+      "kind": "membership",
+      "steps": ["askAdam"],
+      "note": "Show a membership state, not a broken connection."
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+# Plaza — handoff notes
+
+Personal macOS app (Swift package, SwiftUI, macOS 26+, Apple Silicon only) that puts Adam's own subscribed and paid
+video and audio — YouTube Premium, Patreon, Substack, Vimeo, PBS Passport, Supercast — in one calm, click-driven
+window. No recommendations, no algorithmic feed, text only when necessary.
+
+Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the technical source of truth),
+`docs/BRIEF.md` (every product decision), `docs/DESIGN.md` (approved look and screens), `docs/PLAN.md` (milestones),
+`docs/DECISIONS.md` (decisions made after the audit).
+
+## Hard rules (never break these)
+- Never solve, skip or automate a captcha, bot check or device verification. Show it to Adam (P04 fix flow).
+- Never inject scripts into, or read fields from, a sign-in page. "The app never sees the password."
+- Never write cookies, tokens, feed URLs or full request URLs to logs, fixtures, the repo or iCloud. Use `Redact`.
+- Resolve streams at play time. Never store a stream URL.
+- Run only engines named in `engine/approved.json` whose SHA-256 matches. Never call `yt-dlp -U`.
+- Respect the YouTube rate caps (audit section 1): one resolve per play + one hover prefetch; subscriptions at most
+  hourly; Watch Later full sync at most daily; 2–5 s between engine calls in any batch.
+- The m1 holds no account cookies or tokens.
+- Unattended releases may change only `Sources/PlazaCore/Adapters/`, `rules/`, `engine/`, `Tests/PlazaCoreTests/Fixtures/`
+  and the changelog. Sign-in, cookies, Keychain, the updater, entitlements and Info.plist always go to Adam as a PR.
+- No YouTube downloads (terms). Download button only for Patreon, Substack and podcast items.
+- No speed control anywhere: Adam only watches at 1x.
+
+## Codebase
+- **Package:** `Package.swift` — `PlazaCore` (library: everything testable), `plaza-spike` (command-line spike that
+  proves each source on a real Mac), `PlazaCoreTests`. The app target (`Plaza`) is added after the spike passes.
+- **Build:** `swift build` (debug) · `swift test` · `./spike.sh <subcommand>` builds and runs the spike, logging to
+  `spike.log`. On a Mac whose xcode-select points at CommandLineTools, prefix `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+- **Layout (`Sources/PlazaCore/`):**
+  - `Util/` — `JSONValue`, `Net` (all HTTP: honest UA, per-host pacing, bot-check detection), `Redact`, `Paths`,
+    `Shell` (Process runner), `Keychain` (this-device-only, after-first-unlock), `SHA256File`.
+  - `Model/` — `Source`, `Item`, `SourceHealth`.
+  - `Engine/` — `EngineManifest` (`approved.json`), `EngineManager` (download, hash-check, install, `current`
+    symlink, keep 3), `YtDlp` (resolve, flat playlists, Safari cookie import), `Signatures` (`rules/signatures.json`
+    → repair ladder step).
+  - `Adapters/` — `SponsorBlock` (hash-prefix route), `YouTubeAPI` (Data API v3, OAuth loopback + PKCE for the spike),
+    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` (public `/feed`), `Patreon` (stub:
+    needs a signed-in WebKit session, built with the app).
+  - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
+  - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
+- **App (`Sources/Plaza/`):** `PlazaApp` (window + menu-bar mini), `AppModel` (view mode, toggles, triage), `DemoLibrary`
+  (reads Adam's real items from `~/Library/Application Support/Plaza/demo.json`, kept out of the public repo; neutral
+  placeholders without it; replaced by live sources in milestone 3), `Theme` (colours, fonts,
+  drawn Québec flag), `Updater` (from Crate), `Views/` (TopBar, Home, Card, Player, Random 10, By length, One at a time).
+- **Rules (`rules/`):** `signatures.json` (error text → class + repair), `release.json` (`autoShip` kill switch),
+  `quebec-channels.json` (seed list).
+- **Engine (`engine/`):** `approved.json` — written by the m1 canary; apps install only what it names.
+- **m1 (`m1/`):** `plaza-canary.sh` + launchd plist (daily 05:40, before the 6 am Plex jobs). No VPN, no sessions.
+
+## Conventions shared with Adam's other apps (Crate, Retitle, LAN Detective…)
+- Swift tools 6.2, `.macOS(.v26)`, Swift 5 language mode, one `build.sh` that signs with the Apple Development
+  identity when present (`SIGN_ID`, Team ID WM293Z6C4D) so Keychain grants and Full Disk Access survive rebuilds.
+- Updates: copy Crate's `Updater.swift` + `UpdateViews.swift` (the `app-self-update` skill): GitHub Releases,
+  ETag, check-now file `~/Library/Application Support/AppUpdates/check-now`, "Restart to Update" toolbar item.
+  Plaza's repo is **public** (no secrets in it) so the updater needs no token, same as Crate.
+- Settings follow the `mac-settings-layout` skill; copy `SettingsKit.swift` unchanged.
+- Bundle id `com.adamwilcox.plaza` (matches `com.adamwilcox.crate`). Never change it: Keychain items and the Full
+  Disk Access grant are tied to it and to the signing identity.
+- **Signing gap to fix before the first release:** Crate's CI releases are ad-hoc signed, which re-prompts Keychain
+  and drops Full Disk Access after every update. Plaza keeps secrets in Keychain and needs Full Disk Access, so
+  Plaza releases must be built and signed on the m1 (self-hosted runner) with the Apple Development identity, not on
+  GitHub's macos-latest. Until then, build locally with `build.sh`.
+
+## Repo workflow (GitHub is the source of truth)
+- Canonical copy: `~/Developer/Plaza` on m4, m5 and m1; remote `github.com/choselala/Plaza` (public, no secrets).
+- Start of every session: `git pull --ff-only`. If it fails, stop and tell Adam.
+- End of every session (or after a working milestone): commit with a clear message, push, update "Status / Next steps".
+- Never commit keys, tokens, cookies, feed URLs, personal data, fixtures with real account data, or build output.
+
+## Environment & work style
+- Apple Silicon Macs only: m4 (Mac mini M4 Pro, main viewing, NordVPN on), m5 (MacBook Pro M5, NordVPN on),
+  m1 (headless Mac mini M1, Plex, no VPN, FileVault off, SSH). Full Xcode on m4/m5.
+- Adam is new to Claude Code: explain steps plainly; minimal check-ins; only stop for real decisions, destructive
+  actions or `git push`.
+- Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
+
+## Status / Next steps
+- **Status (2026-12-05):** design approved (canvas), Fable audit done (`docs/AUDIT.md`), repo scaffolded from the
+  Claude chat: docs, rules, engine manifest format, m1 canary, `PlazaCore` + `plaza-spike` and tests.
+  On the MacBook Pro M5: builds clean, 14/14 tests pass, engine installed (yt-dlp 2026.11.23 + Deno v2.9.8,
+  hash-checked), two of Adam's videos resolved anonymously to HLS 2160p and one **played in AVPlayer**.
+  **Plaza.app v0 builds and runs** (`./build.sh` / `build.command`): Home with Adam's real items (demo data), Québec and
+  B/W toggles, native player with chapters + SponsorBlock, Random 10 turntable, Crate's updater (`Sources/Plaza/Updater.swift`).
+  Details: `docs/SPIKE-RESULTS.md`. Double-click helpers: `check.command` (build + tests + no-account checks),
+  `spike-engine.command` (engine + YouTube anonymous).
+- **In git (2026-12-05, from the M5):** public repo `choselala/Plaza`, CI `check.yml` (build + tests on macos-latest).
+  Personal demo items moved out of the repo into `~/Library/Application Support/Plaza/demo.json` (only on the M5 so
+  far: copy it to the M4 with `scp` to see the real items there). Paid-creator names scrubbed from docs/tests.
+- **Next:** Adam does `docs/SESSION-0.md` (Google Cloud project, Safari sign-in, Full Disk Access for Terminal, Vimeo
+  token, Supercast URL). Then the remaining spike steps (`docs/PLAN.md` → Session 1) on whichever Mac Adam is on, NordVPN on.
+  Tidy the 4 Swift 6 concurrency warnings in `YouTubeAPI.swift` (LoopbackReceiver `resumed`, URLComponents `c`).

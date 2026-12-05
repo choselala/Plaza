@@ -1,0 +1,16 @@
+# Decisions after the audit (2026-12-05)
+
+Made in the Claude chat so the build can start without more questions. Change any by editing this file.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 1 | Accept every audit finding and its seven answers as written (`AUDIT.md` sections 2–5) | Adam approved the audit and asked for no further choices |
+| 2 | YouTube plays in the native player by default; a Settings switch makes the official player the default | Native playback was a core ask. The audit's terms flag is real, so the safer route is one switch away and is always the fallback |
+| 3 | No download button on YouTube items | Audit flag: the clearest terms breach. Downloads stay for Patreon, Substack and podcasts |
+| 4 | Repo `choselala/Plaza` is **public**, with no secrets in it | Crate's updater reads GitHub Releases without a token; a private repo would need a token on every Mac. Secrets live in Keychain only |
+| 5 | Bundle id `com.adamwilcox.plaza` | Matches Crate (`com.adamwilcox.crate`); the audit's `com.choselala.Plaza` was a placeholder |
+| 6 | Releases are built and signed on the m1 with the Apple Development identity | Crate's CI releases are ad-hoc signed, which would re-prompt Keychain and drop Full Disk Access after every Plaza update |
+| 7 | SponsorBlock segments apply only when the YouTube copy plays, or both copies' durations match within 1 s | Audit flag on merged duplicates |
+| 8 | Watched state pushes back to YouTube only in v1; everything else stays local + iCloud | Audit flag |
+| 9 | Québec filter = per-channel rules (seeded with Radio-Canada) + NaturalLanguage title hint + right-click override | Audit note: YouTube language fields are often blank |
+| 10 | Spike first (command line), app second | Audit section 8: prove each source on the m4 with the VPN on before any screen |

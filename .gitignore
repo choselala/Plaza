@@ -1,0 +1,19 @@
+.build/
+build/
+build.log
+spike.log
+*.xcodeproj/xcuserdata/
+.DS_Store
+# Never commit keys, tokens, cookies or private feeds
+Secrets*.json
+*.env
+keys.local.json
+google-oauth.json
+cookies*.txt
+*.cookies
+# Raw fixtures stay local until redacted
+Tests/PlazaCoreTests/Fixtures/raw/
+check.log
+*.log
+# Personal demo items (kept in ~/Library/Application Support/Plaza/demo.json)
+demo.json

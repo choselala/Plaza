@@ -1,0 +1,162 @@
+import SwiftUI
+import PlazaCore
+
+/// H01: New since last open (triage) · Continue bar · Subscriptions · paid sources · Watch later.
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        ScrollView {
+            VStack(alignment: .leading, spacing: 30) {
+                if !model.newSinceLastOpen.isEmpty { NewStrip() }
+                if let cont = model.watchLater.first { ContinueBar(item: cont) }
+                Shelf(title: "Subscriptions", trailing: quebecNote) {
+                    ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
+                }
+                Shelf(title: "Patreon · Substack · PBS · Supercast") {
+                    ForEach(DemoLibrary.paidCreators, id: \.name) { CreatorTile(source: $0.source, name: $0.name, width: model.cardWidth) }
+                }
+                Shelf(title: "Watch later") {
+                    ForEach(model.savedForLater + model.watchLater.filter { !model.savedForLater.contains($0) }) {
+                        CardView(item: $0, width: model.cardWidth)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.grid.3x2").foregroundStyle(Theme.muted)
+                    Slider(value: $model.cardWidth, in: 170...360).frame(width: 180).tint(Theme.accent)
+                    Image(systemName: "rectangle.grid.1x2").foregroundStyle(Theme.muted)
+                }
+                .padding(.bottom, 20)
+            }
+            .padding(.horizontal, 28).padding(.top, 24)
+        }
+        .scrollIndicators(.never)
+    }
+
+    @ViewBuilder private var quebecNote: some View {
+        if !model.quebecShown && model.hiddenQuebecCount > 0 {
+            HStack(spacing: 6) {
+                QuebecFlag(on: false).scaleEffect(0.8)
+                Text("\(model.hiddenQuebecCount) hidden").font(Theme.body(12)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+}
+
+/// A titled horizontal row.
+struct Shelf<Content: View, Trailing: View>: View {
+    let title: String
+    var trailing: Trailing
+    var content: Content
+    init(title: String, trailing: Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title; self.trailing = trailing; self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) { RowTitle(text: title); trailing }
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 18) { content }.padding(.vertical, 4)
+            }
+            .scrollIndicators(.never)
+        }
+    }
+}
+extension Shelf where Trailing == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) { self.init(title: title, trailing: EmptyView(), content: content) }
+}
+
+struct NewStrip: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    Text("\(model.newSinceLastOpen.count)")
+                        .font(Theme.display(16))
+                        .frame(width: 52, height: 52)
+                        .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 5))
+                    RowTitle(text: "New since last open")
+                }
+                Text("Watch, save or dismiss. Cleared items drop into the shelves below.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    PillButton(title: "Save all", symbol: "clock") { model.newSinceLastOpen.forEach(model.saveForLater) }
+                    PillButton(title: "Dismiss all", symbol: "xmark") { model.newSinceLastOpen.forEach(model.dismiss) }
+                }
+            }
+            .frame(width: 250, alignment: .leading)
+            ForEach(model.newSinceLastOpen) { item in
+                VStack(spacing: 8) {
+                    CardView(item: item, width: 168)
+                    HStack(spacing: 6) {
+                        RoundIcon(symbol: "play.fill", filled: true) { model.play(item) }.help("Watch now")
+                        RoundIcon(symbol: "clock") { model.saveForLater(item) }.help("Save to Watch later")
+                        RoundIcon(symbol: "xmark") { model.dismiss(item) }.help("Dismiss")
+                    }
+                }
+                .transition(.scale.combined(with: .opacity))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(Theme.deep, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.line))
+    }
+}
+
+struct ContinueBar: View {
+    @Environment(AppModel.self) private var model
+    let item: Item
+    var body: some View {
+        HStack(spacing: 20) {
+            Thumbnail(url: item.thumbnail).frame(width: 160, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .saturation(model.greyscale ? 0 : 1)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("CONTINUE · \(item.creator.uppercased())").font(Theme.display(11)).tracking(1.6).foregroundStyle(Theme.accent)
+                Text(item.title).font(Theme.body(15, .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                ProgressView(value: 0.4).tint(Theme.accent)
+            }
+            PillButton(title: "Resume", symbol: "play.fill", prominent: true) { model.play(item) }
+        }
+        .padding(12)
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.line))
+    }
+}
+
+struct PillButton: View {
+    let title: String
+    let symbol: String
+    var prominent = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(Theme.body(13, .bold))
+                .padding(.horizontal, 16).frame(height: 36)
+                .foregroundStyle(prominent ? Theme.onAccent : Theme.text)
+                .background(prominent ? Theme.accent : .clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(prominent ? .clear : Theme.line))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct RoundIcon: View {
+    let symbol: String
+    var filled = false
+    var size: CGFloat = 32
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .frame(width: size, height: size)
+                .foregroundStyle(filled ? Theme.onAccent : Theme.text)
+                .background(filled ? Theme.accent : Theme.card, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.line))
+        }
+        .buttonStyle(.plain)
+    }
+}

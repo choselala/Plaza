@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "autoShip": false,
+  "autoShipPaths": [
+    "Sources/PlazaCore/Adapters/",
+    "rules/",
+    "engine/",
+    "Tests/PlazaCoreTests/Fixtures/",
+    "CHANGELOG.md"
+  ],
+  "neverAutoShip": [
+    "Sources/PlazaCore/Util/Keychain.swift",
+    "Sources/Plaza/Sessions/",
+    "Sources/Plaza/Updater.swift",
+    "Support/Info.plist",
+    "Support/Plaza.entitlements",
+    "build.sh"
+  ],
+  "note": "autoShip stays false until milestone 6 (release gates on the m1) is done. Then flip to true."
+}

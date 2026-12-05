@@ -1,0 +1,10 @@
+{
+  "hideChannels": {},
+  "keepChannels": {},
+  "frenchHintThreshold": 0.8,
+  "seedByName": {
+    "hide": ["Radio-Canada Archives", "Radio-Canada Info", "Télé-Québec", "Noovo Info", "TVA Nouvelles", "Le Devoir", "La Presse"],
+    "keep": ["CBC News Quebec", "Montreal Gazette", "CTV News Montreal"]
+  },
+  "note": "Channel ids are filled in by the app on first sync by matching seedByName against Adam's subscriptions (the API gives exact ids). Right-click overrides are stored per Mac and synced through iCloud."
+}

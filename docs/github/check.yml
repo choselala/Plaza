@@ -1,0 +1,33 @@
+name: Check
+
+# Builds and tests the package on every push and PR. No releases yet: Plaza releases are built and signed on the
+# m1 (docs/DECISIONS.md #6), because ad-hoc CI signatures would break Keychain and Full Disk Access after updates.
+on:
+  push:
+    branches: [main, "auto/**"]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          swift --version
+      - name: Release scope gate (auto/** branches)
+        if: startsWith(github.ref, 'refs/heads/auto/') || github.event_name == 'pull_request'
+        run: |
+          git fetch origin main --depth=50 || true
+          BAD=$(git diff --name-only origin/main...HEAD | grep -v -E '^(Sources/PlazaCore/Adapters/|rules/|engine/|Tests/PlazaCoreTests/Fixtures/|CHANGELOG.md|docs/)' || true)
+          if [ -n "$BAD" ]; then echo "Outside auto-ship scope (needs Adam):"; echo "$BAD"; echo "scope=manual" >> "$GITHUB_OUTPUT"; fi
+      - run: swift build
+      - run: swift test
