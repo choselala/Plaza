@@ -19,13 +19,21 @@ final class PlayerModel {
     let player = AVPlayer()
     private var observer: Any?
 
-    func start(_ item: Item) async {
+    func start(_ item: Item, resumeAt: Double? = nil) async {
         title = item.title; channel = item.creator; duration = item.duration ?? 0
         do {
             let engine = try await YtDlp.current()
             let jar = FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path) ? YtDlp.youtubeJar : nil
             async let segs = SponsorBlock().segments(for: item.sourceID)
-            let r = try await engine.resolve(item.sourceID, cookies: jar)
+            // Anonymous first: signed-in requests only get split streams AVPlayer can't play (2026-12-06 finding).
+            // The cookie jar is the fallback for sign-in-only videos (age-gate, members, bot check).
+            var r: YtDlp.Resolved
+            do { r = try await engine.resolve(item.sourceID, cookies: nil) }
+            catch {
+                guard let jar else { throw error }
+                r = try await engine.resolve(item.sourceID, cookies: jar)
+            }
+            if case .split = r.stream, let jar, let signed = try? await engine.resolve(item.sourceID, cookies: jar) { r = signed }
             let url: URL
             switch r.stream {
             case .hls(let u), .progressive(let u): url = u
@@ -40,6 +48,7 @@ final class PlayerModel {
             }
             player.replaceCurrentItem(with: AVPlayerItem(url: url))
             observe()
+            if let at = resumeAt, at > 5 { await player.seek(to: CMTime(seconds: at, preferredTimescale: 600)); position = at }
             player.play()
             isPlaying = true
             state = .playing
@@ -120,15 +129,25 @@ struct PlayerScreen: View {
             }
             .padding(24)
         }
-        .task { await pm.start(item) }
-        .onDisappear { pm.stop() }
+        .task { await pm.start(item, resumeAt: app.resumePoint(item)) }
+        .task {
+            // Save the spot every 10 s while playing (Resume).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                if pm.state == .playing { app.record(item, position: pm.position, duration: pm.duration) }
+            }
+        }
+        .onDisappear { if pm.state == .playing { app.record(item, position: pm.position, duration: pm.duration) }; pm.stop() }
         .onExitCommand { close() }
         .onKeyPress(.space) { pm.toggle(); return .handled }
         .onKeyPress(.leftArrow) { pm.jump(-10); return .handled }
         .onKeyPress(.rightArrow) { pm.jump(10); return .handled }
     }
 
-    private func close() { pm.stop(); app.playing = nil }
+    private func close() {
+        if pm.state == .playing { app.record(item, position: pm.position, duration: pm.duration) }
+        pm.stop(); app.playing = nil
+    }
 }
 
 struct ControlsBar: View {

@@ -26,6 +26,9 @@ struct PlazaApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
+            CommandGroup(after: .toolbar) {
+                Button("Refresh YouTube") { Task { await model.refresh(force: true) } }.keyboardShortcut("r")
+            }
         }
 
         MenuBarExtra("Plaza", systemImage: "play.square.stack") {

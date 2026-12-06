@@ -10,7 +10,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 if !model.newSinceLastOpen.isEmpty { NewStrip() }
-                if let cont = model.watchLater.first { ContinueBar(item: cont) }
+                if let spot = model.continueSpot { ContinueBar(spot: spot) }
                 Shelf(title: "Subscriptions", trailing: quebecNote) {
                     ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
                 }
@@ -35,6 +35,11 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var quebecNote: some View {
+        if model.refreshing {
+            HStack(spacing: 6) { ProgressView().controlSize(.small); Text(model.libraryNote.isEmpty ? "Refreshing…" : model.libraryNote).font(Theme.body(12)).foregroundStyle(Theme.muted) }
+        } else if !model.libraryNote.isEmpty {
+            Text(model.libraryNote).font(Theme.body(12)).foregroundStyle(Theme.accent).lineLimit(1)
+        }
         if !model.quebecShown && model.hiddenQuebecCount > 0 {
             HStack(spacing: 6) {
                 QuebecFlag(on: false).scaleEffect(0.8)
@@ -107,7 +112,8 @@ struct NewStrip: View {
 
 struct ContinueBar: View {
     @Environment(AppModel.self) private var model
-    let item: Item
+    let spot: PlaybackSpot
+    var item: Item { spot.item }
     var body: some View {
         HStack(spacing: 20) {
             Thumbnail(url: item.thumbnail).frame(width: 160, height: 90)
@@ -116,7 +122,10 @@ struct ContinueBar: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("CONTINUE · \(item.creator.uppercased())").font(Theme.display(11)).tracking(1.6).foregroundStyle(Theme.accent)
                 Text(item.title).font(Theme.body(15, .bold)).foregroundStyle(Theme.text).lineLimit(1)
-                ProgressView(value: 0.4).tint(Theme.accent)
+                HStack(spacing: 10) {
+                    ProgressView(value: min(1, spot.position / max(spot.duration, 1))).tint(Theme.accent)
+                    Text("\(spot.position.clock) / \(spot.duration.clock)").font(Theme.body(11)).foregroundStyle(Theme.muted).monospacedDigit()
+                }
             }
             PillButton(title: "Resume", symbol: "play.fill", prominent: true) { model.play(item) }
         }

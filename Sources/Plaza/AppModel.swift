@@ -43,15 +43,91 @@ final class AppModel {
     var savedForLater: [Item] = []
     var watched: Set<String> = []
 
-    // Library (demo until Session 0 connects the real sources)
+    // Library: live YouTube when connected (cached in library.json), demo items otherwise.
     var subscriptions: [Item] = DemoLibrary.subscriptions
     var watchLater: [Item] = DemoLibrary.watchLater
     var randomTen: [Item] = DemoLibrary.randomTen
+    var pools: [LibrarySnapshot.Pool] = []
+    var isLive = false
+    var refreshing = false
+    var lastFetched: Date?
+    var libraryNote = ""
+    /// Playlists Random 10 never picks from (right-click → Ignore).
+    var ignoredPlaylists: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "ignoredPlaylists") ?? []) {
+        didSet { UserDefaults.standard.set(Array(ignoredPlaylists), forKey: "ignoredPlaylists") }
+    }
+
+    /// Previous launch time: uploads newer than this are "new since last open".
+    let previousOpen: Date? = UserDefaults.standard.object(forKey: "lastOpen") as? Date
+
+    // Resume
+    var spots: [String: PlaybackSpot] = Positions.load()
+
+    init() {
+        UserDefaults.standard.set(Date(), forKey: "lastOpen")
+        if let snap = LiveLibrary.loadCache() { apply(snap) }
+        Task { await refresh() }
+    }
+
+    func apply(_ snap: LibrarySnapshot) {
+        var a = Set<String>(), b = Set<String>()
+        subscriptions = snap.subscriptions.filter { a.insert($0.id).inserted }
+        watchLater = snap.watchLater.filter { b.insert($0.id).inserted }
+        pools = snap.pools
+        lastFetched = snap.fetched
+        isLive = true
+        pickRandomTen()
+    }
+
+    /// Refreshes from YouTube if connected and the cache is older than 30 min (or forced).
+    func refresh(force: Bool = false) async {
+        guard LiveLibrary.isConnected, !refreshing else { return }
+        if !force, let f = lastFetched, Date().timeIntervalSince(f) < 1800 { return }
+        refreshing = true; defer { refreshing = false }
+        do {
+            let snap = try await LiveLibrary.fetch { msg in Task { @MainActor in self.libraryNote = msg } }
+            LiveLibrary.save(snap)
+            withAnimation(.easeInOut(duration: 0.4)) { apply(snap) }
+            libraryNote = ""
+        } catch {
+            libraryNote = "YouTube refresh failed: \(Redact.text(error.localizedDescription))"
+        }
+    }
+
+    /// One random item from each of ten random playlists (Random 10 rule), skipping ignored ones.
+    func pickRandomTen() {
+        let usable = pools.filter { !ignoredPlaylists.contains($0.title) && !$0.items.isEmpty }.shuffled()
+        let picks = usable.prefix(10).compactMap { $0.items.randomElement() }
+        if !picks.isEmpty { randomTen = picks }
+    }
+
+    func reroll(_ item: Item) {
+        guard let i = randomTen.firstIndex(of: item) else { return }
+        let used = Set(randomTen.compactMap { $0.playlists.first })
+        let candidates = pools.filter { !ignoredPlaylists.contains($0.title) && (!used.contains($0.title) || $0.title == item.playlists.first) }
+        if let p = candidates.randomElement(), let pick = p.items.randomElement() { randomTen[i] = pick }
+    }
+
+    func ignorePlaylist(_ title: String) {
+        ignoredPlaylists.insert(title)
+        if let i = randomTen.firstIndex(where: { $0.playlists.first == title }) { reroll(randomTen[i]) }
+    }
+
+    // Resume
+    func record(_ item: Item, position: Double, duration: Double) {
+        guard duration > 0 else { return }
+        if position > duration - 45 { spots[item.id] = nil }           // finished
+        else if position > 20 { spots[item.id] = PlaybackSpot(item: item, position: position, duration: duration, updated: Date()) }
+        Positions.save(spots)
+    }
+    func resumePoint(_ item: Item) -> Double? { spots[item.id]?.position }
+    var continueSpot: PlaybackSpot? { spots.values.max { $0.updated < $1.updated } }
 
     private let quebecNames: Set<String> = ["Radio-Canada Archives", "Radio-Canada Info", "Télé-Québec", "Noovo Info", "TVA Nouvelles"]
 
     func isQuebecFrench(_ i: Item) -> Bool {
         if quebecNames.contains(i.creator) { return true }
+        if let l = i.language { return l.hasPrefix("fr") }
         let (lang, conf) = QuebecFilter.titleLanguage(i.title)
         return lang == "fr" && conf >= 0.8
     }
@@ -64,7 +140,11 @@ final class AppModel {
 
     /// The newest uploads not yet triaged (top strip).
     var newSinceLastOpen: [Item] {
-        Array(visibleSubscriptions.filter { !dismissed.contains($0.id) && !watched.contains($0.id) && !savedForLater.contains($0) }.prefix(6))
+        let fresh = visibleSubscriptions.filter { !dismissed.contains($0.id) && !watched.contains($0.id) && !savedForLater.contains($0) }
+        if isLive, let since = previousOpen {
+            return Array(fresh.filter { ($0.published ?? .distantPast) > since }.prefix(12))
+        }
+        return Array(fresh.prefix(6))
     }
 
     func dismiss(_ i: Item) { withAnimation(.spring(duration: 0.35)) { _ = dismissed.insert(i.id) } }
@@ -75,5 +155,5 @@ final class AppModel {
     }
     func play(_ i: Item) { watched.insert(i.id); playing = i }
 
-    func rerollAll() { withAnimation(.spring(duration: 0.5)) { randomTen.shuffle() } }
+    func rerollAll() { withAnimation(.spring(duration: 0.5)) { if pools.isEmpty { randomTen.shuffle() } else { pickRandomTen() } } }
 }

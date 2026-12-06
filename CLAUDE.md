@@ -87,6 +87,10 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - **In git (2026-12-05, from the M5):** public repo `choselala/Plaza`, CI `check.yml` (build + tests on macos-latest).
   Personal demo items moved out of the repo into `~/Library/Application Support/Plaza/demo.json` (only on the M5 so
   far: copy it to the M4 with `scp` to see the real items there). Paid-creator names scrubbed from docs/tests.
-- **Next:** Adam does `docs/SESSION-0.md` (Google Cloud project, Safari sign-in, Full Disk Access for Terminal, Vimeo
+- **Milestone 2 (2026-12-06, M5):** Session 0 for YouTube done (Data API + Safari cookie jar). Live YouTube in the app:
+  Subscriptions (UULF), Watch Later (jar), Random 10 from own playlists (Ignore/Re-roll), New since last open, Resume
+  (positions.json), anonymous-first playback, View → Refresh YouTube (⌘R). Details: `docs/NEXT-YOUTUBE.md`,
+  walkthrough bugs: `docs/WALKTHROUGH-2026-12-06.md`. Next here: Settings → Accounts tab, Random 10 ring on short windows.
+- **Next (other sources):** Adam does `docs/SESSION-0.md` (Google Cloud project, Safari sign-in, Full Disk Access for Terminal, Vimeo
   token, Supercast URL). Then the remaining spike steps (`docs/PLAN.md` → Session 1) on whichever Mac Adam is on, NordVPN on.
   Tidy the 4 Swift 6 concurrency warnings in `YouTubeAPI.swift` (LoopbackReceiver `resumed`, URLComponents `c`).

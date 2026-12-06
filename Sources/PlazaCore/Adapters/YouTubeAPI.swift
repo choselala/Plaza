@@ -106,7 +106,7 @@ public actor YouTubeAPI {
         var out: [JSONValue] = []
         var page: String?
         repeat {
-            var qq = q; qq["maxResults"] = "50"
+            var qq = q; qq["maxResults"] = String(min(50, max))
             if let page { qq["pageToken"] = page }
             let j = try await get(path, qq)
             out += j["items"]?.array ?? []
@@ -151,6 +151,42 @@ public actor YouTubeAPI {
             i.playlists = [playlistID]
             return i
         }
+    }
+
+    public struct Details: Sendable { public let duration: TimeInterval?; public let language: String?; public let live: Bool }
+
+    /// Durations + audio language for up to 50 ids per call (1 unit per call).
+    public func videoDetails(_ ids: [String]) async throws -> [String: Details] {
+        var out: [String: Details] = [:]
+        for chunk in stride(from: 0, to: ids.count, by: 50).map({ Array(ids[$0..<min($0 + 50, ids.count)]) }) {
+            let j = try await get("videos", ["part": "contentDetails,snippet", "id": chunk.joined(separator: ","), "maxResults": "50"])
+            for v in j["items"]?.array ?? [] {
+                guard let id = v["id"]?.string else { continue }
+                let lang = v["snippet"]?["defaultAudioLanguage"]?.string ?? v["snippet"]?["defaultLanguage"]?.string
+                out[id] = Details(duration: (v["contentDetails"]?["duration"]?.string).flatMap(Self.isoDuration),
+                                  language: lang, live: (v["snippet"]?["liveBroadcastContent"]?.string ?? "none") != "none")
+            }
+        }
+        return out
+    }
+
+    /// "PT1H2M3S" → 3723.
+    public static func isoDuration(_ s: String) -> TimeInterval? {
+        guard s.hasPrefix("P") else { return nil }
+        var total = 0.0, num = "", inTime = false
+        for ch in s.dropFirst() {
+            if ch == "T" { inTime = true; continue }
+            if ch.isNumber || ch == "." { num.append(ch); continue }
+            let v = Double(num) ?? 0; num = ""
+            switch ch {
+            case "D": total += v * 86400
+            case "H": total += v * 3600
+            case "M": total += inTime ? v * 60 : v * 2_592_000
+            case "S": total += v
+            default: break
+            }
+        }
+        return total
     }
 
     // MARK: Helpers

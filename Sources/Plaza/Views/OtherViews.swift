@@ -21,7 +21,13 @@ struct RandomTenView: View {
                         .saturation(model.greyscale ? 0 : 1)
                         .offset(x: 300 * cos(a), y: 300 * sin(a))
                         .onTapGesture { selected = item }
-                        .contextMenu { Button("Play", systemImage: "play.fill") { model.play(item) } }
+                        .contextMenu {
+                            Button("Play", systemImage: "play.fill") { model.play(item) }
+                            Button("Re-roll this slot", systemImage: "dice") { withAnimation { model.reroll(item) } }
+                            if let p = item.playlists.first {
+                                Button("Ignore “\(p)”", systemImage: "eye.slash") { withAnimation { model.ignorePlaylist(p) } }
+                            }
+                        }
                 }
                 .rotationEffect(.degrees(spin))
                 Button {
@@ -45,12 +51,22 @@ struct RandomTenView: View {
                     HStack(spacing: 10) {
                         PillButton(title: "Play", symbol: "play.fill", prominent: true) { model.play(s) }
                         RoundIcon(symbol: "dice", size: 36) {
-                            withAnimation { if let i = model.randomTen.firstIndex(of: s) { model.randomTen.swapAt(i, Int.random(in: 0..<model.randomTen.count)) } }
+                            withAnimation { model.reroll(s); selected = nil }
                         }.help("Re-roll this slot")
                     }
                     Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
                     RowTitle(text: "Ignored playlists")
-                    Text("Right-click any playlist to add it here.").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    if model.ignoredPlaylists.isEmpty {
+                        Text("Right-click a disc to ignore its playlist.").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    } else {
+                        ForEach(model.ignoredPlaylists.sorted(), id: \.self) { p in
+                            HStack {
+                                Text(p).font(Theme.body(13)).foregroundStyle(Theme.text)
+                                Spacer()
+                                Button("Restore") { model.ignoredPlaylists.remove(p) }.buttonStyle(.plain).font(Theme.body(12, .bold)).foregroundStyle(Theme.accent)
+                            }
+                        }
+                    }
                 }
                 .frame(width: 460)
                 .padding(.top, 40)

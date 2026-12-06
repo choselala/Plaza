@@ -26,7 +26,7 @@ public struct YtDlp: Sendable {
         public let clientNote: String         // which formats came back, for the spike report
     }
 
-    public struct Entry: Sendable { public let id: String; public let title: String; public let duration: Double? }
+    public struct Entry: Sendable { public let id: String; public let title: String; public let duration: Double?; public let channel: String? }
 
     public let binary: URL
     public let deno: URL
@@ -112,7 +112,8 @@ public struct YtDlp: Sendable {
         let j = try JSONValue.parse(r.stdout)
         return (j["entries"]?.array ?? []).compactMap { e in
             guard let id = e["id"]?.string else { return nil }
-            return Entry(id: id, title: e["title"]?.string ?? "", duration: e["duration"]?.double)
+            return Entry(id: id, title: e["title"]?.string ?? "", duration: e["duration"]?.double,
+                         channel: e["channel"]?.string ?? e["uploader"]?.string)
         }
     }
 
