@@ -7,7 +7,7 @@ struct PlazaApp: App {
     @State private var model = AppModel()
     @State private var updater = Updater()
 
-    init() { Theme.registerFonts() }
+    init() { AppLog.start(); Theme.registerFonts() }
 
     var body: some Scene {
         WindowGroup("Plaza") {
