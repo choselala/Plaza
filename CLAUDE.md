@@ -76,6 +76,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-14 (m5): app icon** (amber retro TV on walnut). `AppIcon.icon` (Icon Composer master) and `AppIcon.icns` in `Support/` are copies from the Adonis repo (`icons/final/Plaza/`); change the icon there, then copy both again. `build.sh` compiles the `.icon` with `actool` into `Assets.car` (glass look, dark/tinted/clear modes; needs Xcode 26+, full paths), adds `CFBundleIconName` and `CFBundleIconFile` to the built Info.plist; if actool fails the `.icns` alone is used. Checked on the m5: `build/Plaza.app` builds, is signed, and shows the new icon through macOS's icon service (Clear Dark style on that Mac). Not checked: the Dock.
 - **Status (2026-12-05):** design approved (canvas), Fable audit done (`docs/AUDIT.md`), repo scaffolded from the
   Claude chat: docs, rules, engine manifest format, m1 canary, `PlazaCore` + `plaza-spike` and tests.
   On the MacBook Pro M5: builds clean, 14/14 tests pass, engine installed (yt-dlp 2026.11.23 + Deno v2.9.8,
