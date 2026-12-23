@@ -24,13 +24,14 @@ public struct SearchIndex: Sendable {
 
     /// Lower case, no accents, no apostrophes; everything else that isn't a letter or digit is one space. Starts with a
     /// space, so " wor" finds the start of a word.
-    static func fold(_ s: String) -> [UInt8] {
+    public static func fold(_ s: String) -> [UInt8] {
         var out: [UInt8] = [32]
         for u in s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars {
             if u == "'" || u == "’" || u == "‘" { continue }
             if u.properties.isAlphabetic || u.properties.numericType != nil { out.append(contentsOf: Array(String(u).utf8)) }
             else if out.last != 32 { out.append(32) }
         }
+        if out.count > 1, out.last == 32 { out.removeLast() }
         return out
     }
 

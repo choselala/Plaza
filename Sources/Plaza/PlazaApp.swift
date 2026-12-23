@@ -77,6 +77,12 @@ struct ContentView: View {
                                 HomeView().opacity(model.row == nil ? 1 : 0).allowsHitTesting(model.row == nil).accessibilityHidden(model.row != nil)
                                 if let r = model.row { RowPage(row: r).id(r).transition(.opacity) }
                             }
+                        case .creators:
+                            let open = model.creators.first { $0.id == model.creatorOpen }
+                            ZStack {
+                                CreatorsView().opacity(open == nil ? 1 : 0).disabled(open != nil).accessibilityHidden(open != nil)
+                                if let open { CreatorPage(creator: open).id(open.id).transition(.opacity) }
+                            }
                         case .random: RandomTenView()
                         case .length: LengthView()
                         case .music: MusicView()

@@ -11,13 +11,13 @@ public enum Patreon {
     }
 
     public static let membershipsURL = url("current_user", [
-        ("include", "active_memberships.campaign"), ("fields[user]", "full_name"), ("fields[campaign]", "name"),
+        ("include", "active_memberships.campaign"), ("fields[user]", "full_name"), ("fields[campaign]", "name,avatar_photo_url"),
     ])
 
     /// Newest posts for one creator.
-    public static func postsURL(campaignID: String) -> URL {
+    public static func postsURL(campaignID: String, count: Int = 20) -> URL {
         url("posts", [
-            ("filter[campaign_id]", campaignID), ("filter[is_draft]", "false"), ("sort", "-published_at"), ("page[count]", "20"),
+            ("filter[campaign_id]", campaignID), ("filter[is_draft]", "false"), ("sort", "-published_at"), ("page[count]", "\(count)"),
             ("fields[post]", "title,published_at,post_type,url,embed,post_file,image,current_user_can_view"),
         ])
     }
@@ -31,10 +31,10 @@ public enum Patreon {
 
     public static func userName(_ j: JSONValue) -> String? { j["data"]?["attributes"]?["full_name"]?.string }
 
-    public static func campaigns(_ j: JSONValue) -> [(id: String, name: String)] {
+    public static func campaigns(_ j: JSONValue) -> [(id: String, name: String, picture: URL?)] {
         (j["included"]?.array ?? []).compactMap { i in
             guard i["type"]?.string == "campaign", let id = i["id"]?.string, Int(id) != nil else { return nil }
-            return (id, i["attributes"]?["name"]?.string ?? "Patreon")
+            return (id, i["attributes"]?["name"]?.string ?? "Patreon", i["attributes"]?["avatar_photo_url"]?.string.flatMap(URL.init))
         }
     }
 

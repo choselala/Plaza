@@ -116,14 +116,29 @@ public actor YouTubeAPI {
         return out
     }
 
-    public struct Channel: Sendable { public let id: String; public let title: String }
+    public struct Channel: Codable, Sendable { public let id: String; public let title: String; public var picture: URL? }
     public struct Playlist: Sendable { public let id: String; public let title: String; public let count: Int }
 
     public func subscriptions() async throws -> [Channel] {
         try await all("subscriptions", ["part": "snippet", "mine": "true", "order": "alphabetical"], max: 2000).compactMap {
             guard let id = $0["snippet"]?["resourceId"]?["channelId"]?.string else { return nil }
-            return Channel(id: id, title: $0["snippet"]?["title"]?.string ?? "")
+            return Channel(id: id, title: $0["snippet"]?["title"]?.string ?? "", picture: Self.picture($0["snippet"]))
         }
+    }
+
+    private static func picture(_ snippet: JSONValue?) -> URL? {
+        let t = snippet?["thumbnails"]
+        return (t?["medium"] ?? t?["high"] ?? t?["default"])?["url"]?.string.flatMap(URL.init)
+    }
+
+    /// Round pictures of channels Adam doesn't follow (1 unit per 50).
+    public func channelPictures(_ ids: [String]) async throws -> [String: URL] {
+        var out: [String: URL] = [:]
+        for k in stride(from: 0, to: ids.count, by: 50) {
+            let j = try await get("channels", ["part": "snippet", "id": ids[k..<min(k + 50, ids.count)].joined(separator: ","), "maxResults": "50"])
+            for c in j["items"]?.array ?? [] { if let id = c["id"]?.string, let u = Self.picture(c["snippet"]) { out[id] = u } }
+        }
+        return out
     }
 
     public func myPlaylists() async throws -> [Playlist] {

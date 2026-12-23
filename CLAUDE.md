@@ -82,12 +82,17 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.8.0. Creators tab** (decision 28). `Creators/Creators.swift` (PlazaCore) decides who is one and joins names ("Pivot with Kara…" = "Pivot") and
+  doubled episodes; its lists are only the general defaults. Adam's own choices are events in iCloud Drive (`Claude/Apps/Plaza/data/user/<Mac>/events`,
+  `CreatorChoices`; state in Settings → Advanced). `CreatorLibrary.swift` loads about 50 more when a page is opened, at most hourly per creator, and
+  keeps them in `creators.json`; search finds them too. Substack's archive pages with `cursor`, not `offset`. 38 tests. Checked on the m4 in a separate copy
+  with cached lists: 198 creators, favourites, hiding, joining, a choice written as another Mac. **Not checked: loading more from any of the four (the copy had no
+  sign-ins), channel pictures, the right-click menus by hand, and the sync between two real Macs.** Until YouTube refreshes, tiles show the latest video's picture.
 - **2026-12-23 (m4): 0.7.0. Search as you type.** `Search/SearchIndex.swift` (PlazaCore) holds every item on this Mac: subscriptions, Watch Later, all
   playlists, Vimeo, Patreon, Substack, podcasts, PBS, Kanopy, resume spots. `AppModel.reindex()` rebuilds it in the background when a list
   changes; `query` searches on every letter. Every word must match the title, the creator or a playlist name; starts of words come first.
   `Views/SearchViews.swift`: field in the top bar (⌘F), results over whatever was on screen. Measured with Adam's lists: 1–4 ms per letter, on screen
   within 40 ms. 35 tests. Checked on the m4 in a separate copy: typing, Esc, a PBS video and back, 1100 and 1500 wide. Not checked: the M5.
-  **Next: the Creators tab** (YouTube, Substack, Patreon, Apple Podcasts; not Kanopy): Adam wants to be asked questions first.
 - **2026-12-23 (m4): 0.6.0. Every row on Home opens as a full page.** `Views/RowPage.swift`: `HomeRow` says which items a row holds (the shelf and the page
   both use it), `AppModel.row` is the open one, `rowSpot` the card at the top, so the page is where it was after a video. YouTube tiles there
   swap in `maxresdefault.jpg`; when a video has none YouTube sends a grey picture with a 404, so the status is checked. Kanopy's My List is now read

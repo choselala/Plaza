@@ -47,6 +47,10 @@ Wordmark PLAZA (Michroma) with the version under it · search field (⌘F, Esc c
 Tonight's bill, One at a time; active shows its name) · volume fader (also top right over a playing video) · Québec flag toggle · B/W toggle · update button (always there: check; green 5 s = up
 to date; maroon pulsing = install; blue = restart).
 
+## Creators (decision 28)
+A wall of round pictures: favourites big (168 pt), a line, then everyone else (112 pt), each with its name and small platform logos. Right-click: Favourite, Same as…,
+Not a creator. A creator's page: back button, picture, name, logos, star; their newest things, then "In your playlists". Esc: video → page → wall.
+
 ## Row page (decision 26)
 A row's logo and title on Home are a button (small chevron). It opens the whole list under the top bar: back button, logo, title, count, then a grid
 of tiles about half as big again as Home's, scrolling down. Esc: video → list → Home.

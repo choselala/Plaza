@@ -475,6 +475,7 @@ private struct AdvancedSettings: View {
             } header: { Text("YouTube Engine") } footer: { foot("Finds the stream each time you press play.") }
             Section {
                 LabeledContent("Videos to resume", value: "\(model.spots.count)")
+                LabeledContent("Creator choices", value: model.choicesNote).help("Favourites, joined and hidden creators, shared by your Macs through iCloud Drive")
                 HStack {
                     Button("Show Data Folder") { NSWorkspace.shared.open(Paths.support) }
                     Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([AppLog.fileURL]) }

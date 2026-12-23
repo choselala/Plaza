@@ -13,7 +13,7 @@ struct SearchField: View {
                 .textFieldStyle(.plain).font(Theme.body(13)).foregroundStyle(Theme.text)
                 .focused($focused)
                 .autocorrectionDisabled()
-                .onExitCommand { model.query = ""; focused = false }
+                .onExitCommand { if model.searching { model.query = "" } else { model.goBack() }; focused = false }
             if model.searching {
                 Button { model.query = ""; focused = true } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.muted) }
                     .buttonStyle(.plain).help("Clear (Esc)").accessibilityLabel("Clear search")

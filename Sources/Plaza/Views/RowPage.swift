@@ -67,6 +67,9 @@ struct TileGrid: View {
     var scale: Double = 1.5
     @Binding var spot: String?
     var showSource = false
+    /// A second part under a heading of its own.
+    var tailTitle = ""
+    var tail: [Item] = []
     private let gap: CGFloat = 22
 
     var body: some View {
@@ -76,14 +79,23 @@ struct TileGrid: View {
             let width = max(100, (room - gap * CGFloat(count - 1)) / CGFloat(count))
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap, alignment: .top), count: count), spacing: 28) {
-                    ForEach(items) { i in
-                        CardView(item: i, width: width, subtitle: showSource ? "\(i.creator) · \(i.source.displayName)" : nil, large: !showSource)
+                    Section { cards(items, width) }
+                    if !tail.isEmpty {
+                        Section { cards(tail, width) } header: {
+                            RowTitle(text: tailTitle).frame(maxWidth: .infinity, alignment: .leading).padding(.top, items.isEmpty ? 0 : 14)
+                        }
                     }
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 28)
             }
             .scrollPosition(id: $spot, anchor: .top)
+        }
+    }
+
+    private func cards(_ list: [Item], _ width: CGFloat) -> some View {
+        ForEach(list) { i in
+            CardView(item: i, width: width, subtitle: showSource ? "\(i.creator) · \(i.source.displayName)" : nil, large: scale > 1.3)
         }
     }
 }

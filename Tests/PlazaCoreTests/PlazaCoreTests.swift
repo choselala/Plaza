@@ -437,4 +437,54 @@ final class FitFrameTests: XCTestCase {
         for q in ["n", "ni", "nig", "night f", "night film", "1999", "zzz"] { _ = x.search(q) }
         XCTAssertLessThan(Date().timeIntervalSince(t) / 7, 0.25)        // debug build; the app itself is many times faster
     }
+
+    func testCreatorNames() {
+        XCTAssertEqual(Creators.key("Pivot with Kara Swisher and Scott Galloway"), Creators.key("Pivot"))
+        XCTAssertEqual(Creators.key("Mac Geek Gab — Apple Tips, Tricks"), Creators.key("Mac Geek Gab"))
+        XCTAssertEqual(Creators.key("The Martyr Made Podcast"), Creators.key("The Martyr Made Substack"))
+        XCTAssertEqual(Creators.key("The Peter Zeihan Podcast Series"), Creators.key("Zeihan on Geopolitics"))
+        XCTAssertNotEqual(Creators.key("The Daily"), Creators.key("The Dig"))
+        XCTAssertEqual(Creators.key("The"), "the"); XCTAssertEqual(Creators.key("日本 | A"), "日本 a")
+    }
+
+    func testCreators() {
+        func item(_ s: Source, _ id: String, _ who: String, _ day: Double, _ title: String? = nil, minutes: Double? = nil) -> Item {
+            Item(source: s, sourceID: id, title: title ?? id, creator: who, creatorID: s == .youtube ? "UC" + who : nil,
+                 published: Date(timeIntervalSince1970: day * 86400), duration: minutes.map { $0 * 60 }, kind: s == .podcasts ? .audio : .video)
+        }
+        let posts = [item(.youtube, "y1", "Pivot with Kara", 10, "Same thing"), item(.podcasts, "p1", "Pivot", 10, "Same thing!"),
+                     item(.podcasts, "p2", "Pivot", 12, "Other name", minutes: 60), item(.youtube, "y2", "Pivot with Kara", 12.5, "Clickbait", minutes: 60.5),
+                     item(.youtube, "t", "Turner Classic Movies", 20), item(.youtube, "b", "Band", 5), item(.podcasts, "q", "Quiet", 1),
+                     item(.kanopy, "k", "Film", 30)]
+        let lists = [(items: (0..<5).map { item(.youtube, "r\($0)", "Regular", 2) } + [item(.youtube, "o", "Once", 2)], music: false),
+                     (items: (0..<4).map { item(.youtube, "m\($0)", "Band", 2) }, music: true)]
+        func ids(_ c: CreatorChoices = .init()) -> [String] { Creators.build(followed: [], posts: posts, playlists: lists, choices: c).map(\.id) }
+        XCTAssertEqual(ids(), ["pivot", "regular", "quiet"])        // no archive, no band, no film, nobody seen once
+        let pivot = Creators.build(followed: [], posts: posts, playlists: lists)[0]
+        XCTAssertEqual(pivot.new.map(\.sourceID), ["y2", "y1"]); XCTAssertEqual(pivot.name, "Pivot"); XCTAssertEqual(pivot.sources, [.youtube, .podcasts])
+        let war = [item(.podcasts, "a", "M", 10, "#25 Enemy: The Germans' War, ep. 1 - We Are The War", minutes: 248), item(.substack, "b", "M", 3, "Enemy: The Germans' War, pt. 1 - We Are the War", minutes: 248),
+                   item(.podcasts, "c", "M", 20, "#26 Enemy: The Germans' War, ep. 2 - The Work", minutes: 200)]
+        XCTAssertEqual(Creators.once(war).map(\.sourceID), ["c", "b"])
+        func e(_ n: Int64, _ k: CreatorChoices.Kind, _ who: String, _ v: String) -> CreatorChoices.Event { .init(clock: n, device: "a", kind: k, creator: who, value: v) }
+        XCTAssertEqual(ids(.init([e(1, .favourite, "quiet", "1"), e(2, .hidden, "pivot", "1"), e(3, .added, "once", "1"), e(4, .added, "band", "1")])),
+                       ["quiet", "band", "once", "regular"])
+        XCTAssertEqual(ids(.init([e(1, .joined, "quiet", "pivot")])), ["pivot", "regular"])
+        XCTAssertEqual(ids(.init([e(2, .hidden, "pivot", "0"), e(1, .hidden, "pivot", "1")])), ["pivot", "regular", "quiet"])      // the clock decides, not the order read
+        let loop = CreatorChoices([e(1, .joined, "a", "b"), e(2, .joined, "b", "a")])
+        XCTAssertEqual(loop.home(of: "a"), loop.home(of: "b"))
+    }
+
+    /// Two Macs writing to the same folder end up with the same answer.
+    func testCreatorChoicesOnTwoMacs() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m4 = ChoiceFiles(root: root, device: "m4"), m5 = ChoiceFiles(root: root, device: "m5")
+        let first = try m4.write(.favourite, "pivot", "1", after: 0)
+        _ = try m5.write(.favourite, "pivot", "0", after: first.clock)
+        _ = try m4.write(.hidden, "the dig", "1", after: first.clock)
+        let a = m4.read(), b = m5.read()
+        XCTAssertEqual(a.events.count, 3); XCTAssertEqual(a.waiting, 0)
+        XCTAssertEqual(CreatorChoices(a.events), CreatorChoices(b.events.reversed()))
+        XCTAssertEqual(CreatorChoices(a.events).favourites, []); XCTAssertEqual(CreatorChoices(a.events).hidden, ["the dig"])
+    }
 }

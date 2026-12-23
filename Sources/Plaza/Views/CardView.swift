@@ -54,6 +54,11 @@ struct CardView: View {
         .contextMenu {
             Button("Save to Watch later", systemImage: "clock") { model.saveForLater(item) }
             Button("Mark as watched", systemImage: "checkmark") { model.watched.insert(item.id) }
+            if let c = model.creator(of: item) {
+                Button("Go to \(c.name)", systemImage: "person.crop.circle") { model.open(c) }
+            } else if Creators.sources.contains(item.source), !item.creator.isEmpty {
+                Button("Add “\(item.creator)” to Creators", systemImage: "person.crop.circle.badge.plus") { model.addCreator(item) }
+            }
             Divider()
             if let u = item.pageURL {
                 Button("Copy link", systemImage: "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }
