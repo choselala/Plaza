@@ -23,7 +23,7 @@ plaza-spike <command>
   play <id>                 resolve and play ~40 s in an AVPlayer window
   sponsorblock <id>         segments + chapters via the hash-prefix route
   vimeo list                follows, likes, watch later (token in Keychain)
-  feeds list [url]          Supercast feed from Keychain, or any RSS url
+  feeds list <url>          any RSS url
   substack list <pub>       media posts from a publication's public feed
   quebec "<title>"          title language hint
   rules check               load rules/*.json and classify sample errors
@@ -135,8 +135,8 @@ func run() async -> Int32 {
             }
 
         case ("feeds", "list"):
-            guard let url = (rest.first ?? Secrets.get(.supercastFeed)).flatMap(URL.init(string:)) else {
-                fail("no feed URL (Session 0, step 5) — or pass one"); return 1
+            guard let url = rest.first.flatMap(URL.init(string:)) else {
+                fail("usage: feeds list <url>"); return 1
             }
             let (feed, _) = try await Feeds.fetch(url)
             guard let feed else { fail("feed unchanged (304)"); return 1 }

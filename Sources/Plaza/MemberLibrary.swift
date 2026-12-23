@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import PlazaCore
 
-/// Patreon, Substack, PBS and Supercast lists, one small cache file each. Titles and page links only: never a stream, a
+/// Patreon, Substack, PBS and Podcasts lists, one small cache file each. Titles and page links only: never a stream, a
 /// cookie or a feed address.
 struct MemberSnapshot: Codable {
     var fetched: Date
@@ -12,7 +12,7 @@ struct MemberSnapshot: Codable {
 }
 
 enum MemberLibrary {
-    static let sources: [Source] = [.patreon, .substack, .pbs, .supercast]
+    static let sources: [Source] = [.patreon, .substack, .pbs, .podcasts]
 
     private static func cacheURL(_ s: Source) -> URL { Paths.support.appendingPathComponent("\(s.rawValue).json") }
 
@@ -32,7 +32,7 @@ enum MemberLibrary {
     static func clearCache(_ s: Source) { try? FileManager.default.removeItem(at: cacheURL(s)) }
 
     @MainActor static func isConnected(_ s: Source) -> Bool {
-        s == .supercast ? !PrivateFeeds.saved.isEmpty : SiteSession.of(s)?.isConnected ?? false
+        s == .podcasts ? UserDefaults.standard.bool(forKey: "podcastsOn") : SiteSession.of(s)?.isConnected ?? false
     }
 
     /// Asks the site who is signed in. Returns a name to show, or "" when the site gives none.
@@ -94,9 +94,9 @@ enum MemberLibrary {
             }
             first = mine.map(\.id).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }     // often in both lists
             items = mine + items
-        case .supercast:
-            let list = PrivateFeeds.saved; count = list.count
-            try await each(list, name: { _ in "" }) { Array(PrivateFeeds.items(try await PrivateFeeds.fetch($0)).prefix(50)) }
+        case .podcasts:
+            let l = try await Task.detached { try ApplePodcasts.library() }.value
+            items = l.items; count = l.shows
         default: return MemberSnapshot(fetched: Date(), items: [], creators: 0)
         }
         var seen = Set<String>()
@@ -132,7 +132,9 @@ enum MemberLibrary {
             guard let u = Substack.postURL(item.sourceID), let s = Substack.media(try await SiteSession.substack.json(u)) else { break }
             let own = await SiteSession.substack.cookies().filter { $0.domain.hasSuffix("substack.com") }
             return .asset(AVURLAsset(url: s, options: [AVURLAssetHTTPCookiesKey: own]))
-        case .supercast: return .asset(AVURLAsset(url: try await PrivateFeeds.stream(item)))
+        case .podcasts:
+            let id = item.sourceID
+            return .asset(AVURLAsset(url: try await Task.detached { try ApplePodcasts.stream(id) }.value))
         default: break
         }
         throw Unplayable(errorDescription: "No video or audio found in this post")

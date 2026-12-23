@@ -14,7 +14,7 @@ struct RandomTenView: View {
                 ForEach([0.95, 0.6, 0.52, 0.44], id: \.self) { f in Circle().strokeBorder(Theme.line).scaleEffect(f) }
                 ForEach(Array(model.randomTen.prefix(10).enumerated()), id: \.element.id) { k, item in
                     let a = -Double.pi / 2 + Double(k) * 2 * .pi / 10
-                    Thumbnail(url: item.thumbnail)
+                    Thumbnail(item: item)
                         .frame(width: 118, height: 118)
                         .clipShape(Circle())
                         .overlay(Circle().strokeBorder(selected == item ? Theme.accent : Theme.line, lineWidth: 3))

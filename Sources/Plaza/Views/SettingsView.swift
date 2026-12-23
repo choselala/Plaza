@@ -139,7 +139,7 @@ final class AccountsModel {
     private(set) var needsDiskAccess = false
     private(set) var hasEngine = true
     private(set) var connected: Set<Source> = []
-    private(set) var feeds: [String] = []
+    private(set) var podcastsNeedAccess = false
     private(set) var memberBusy: Set<Source> = []
     private(set) var memberNote: [Source: String] = [:]
     var vimeoName: String { UserDefaults.standard.string(forKey: "vimeoName") ?? "" }
@@ -149,16 +149,15 @@ final class AccountsModel {
         hasGoogle = Secrets.get(.googleRefresh) != nil
         hasJar = FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path)
         hasVimeo = Secrets.get(.vimeoToken) != nil
-        connected = Set([Source.patreon, .substack, .pbs, .supercast].filter { MemberLibrary.isConnected($0) || SiteSession.of($0)?.isConnected == true })
-        feeds = PrivateFeeds.saved
+        connected = Set([Source.patreon, .substack, .pbs, .podcasts].filter { MemberLibrary.isConnected($0) || SiteSession.of($0)?.isConnected == true })
         Task { hasEngine = (try? await EngineManager.shared.installed()) != nil }
     }
 
     func worst(_ m: AppModel) -> Health {
-        ([youtube(m).0, vimeo(m).0] + [Source.patreon, .substack, .pbs, .supercast].map { member($0, m).0 }).max() ?? .off
+        ([youtube(m).0, vimeo(m).0] + [Source.patreon, .substack, .pbs, .podcasts].map { member($0, m).0 }).max() ?? .off
     }
 
-    // MARK: Patreon, Substack, PBS, Supercast
+    // MARK: Patreon, Substack, PBS, Podcasts
 
     func member(_ s: Source, _ m: AppModel) -> (Health, String) {
         if memberBusy.contains(s) { return (.off, "Loading…") }
@@ -187,7 +186,8 @@ final class AccountsModel {
         memberBusy.insert(s); defer { memberBusy.remove(s) }
         await m.refreshMember(s, force: true)
         if let snap = m.members[s], m.memberErrors[s] == nil {
-            memberNote[s] = "\(snap.items.count) videos and episodes from \(snap.creators) \(s == .supercast ? "feeds" : s == .pbs ? "lists and shows" : s == .substack ? "publications" : "creators")"
+            memberNote[s] = s == .podcasts ? "\(snap.items.count) episodes · \(snap.creators) \(snap.creators == 1 ? "show" : "shows")"
+                : "\(snap.items.count) videos and episodes from \(snap.creators) \(s == .pbs ? "lists and shows" : s == .substack ? "publications" : "creators")"
         } else { memberNote[s] = nil }
     }
 
@@ -199,27 +199,23 @@ final class AccountsModel {
         reload()
     }
 
-    /// Saves a feed link only once it has opened as a podcast feed.
-    func addFeed(_ link: String, _ m: AppModel) async -> Bool {
-        memberBusy.insert(.supercast)
-        do {
-            guard !feeds.contains(link) else { throw PrivateFeeds.Problem.notALink }
-            _ = try await PrivateFeeds.fetch(link)
-            guard PrivateFeeds.save(PrivateFeeds.saved + [link]) else { memberBusy.remove(.supercast); memberNote[.supercast] = "The Keychain didn't save it"; return false }
-        } catch {
-            memberBusy.remove(.supercast)
-            memberNote[.supercast] = feeds.contains(link) ? "That feed is already here" : Redact.text(error.localizedDescription)
-            return false
-        }
+    /// Podcasts counts as connected only once its library could be read.
+    func connectPodcasts(_ m: AppModel) async {
+        podcastsNeedAccess = false
+        UserDefaults.standard.set(true, forKey: "podcastsOn")
         reload()
-        await load(.supercast, m)
-        return true
+        await load(.podcasts, m)
+        guard m.members[.podcasts] == nil else { return }
+        let why = m.memberErrors[.podcasts]
+        podcastsNeedAccess = why == ApplePodcasts.Problem.notReadable.errorDescription
+        disconnectPodcasts(m)
+        memberNote[.podcasts] = why
     }
 
-    func removeFeeds(_ m: AppModel) {
-        Secrets.remove(.supercastFeed)
-        m.forgetMember(.supercast)
-        memberNote[.supercast] = "Feeds removed"
+    func disconnectPodcasts(_ m: AppModel) {
+        UserDefaults.standard.set(false, forKey: "podcastsOn")
+        m.forgetMember(.podcasts)
+        memberNote[.podcasts] = nil
         reload()
     }
 
@@ -330,7 +326,6 @@ private struct AccountSettings: View {
     @State private var changing = false
 
     @State private var signingIn: Source?
-    @State private var feed = ""
 
     var body: some View {
         Form {
@@ -360,11 +355,7 @@ private struct AccountSettings: View {
                         .help("Copies Safari's YouTube sign-in, which Watch Later needs. Sign in to YouTube in Safari first.")
                         .disabled(!accounts.hasEngine)
                     Spacer()
-                    if accounts.needsDiskAccess {
-                        Button("Full Disk Access…") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                        }
-                    }
+                    if accounts.needsDiskAccess { fullDiskAccess }
                 }
                 .disabled(!accounts.youtubeBusy.isEmpty)
                 if let line = note(accounts.youtubeNote, model.youtubeError) { foot(line) }
@@ -382,7 +373,7 @@ private struct AccountSettings: View {
             siteSection(.patreon, "patreon.com", "person.2", "Video and audio from creators you support.")
             siteSection(.substack, "substack.com", "text.book.closed", "Video and audio posts you can open.")
             siteSection(.pbs, "pbs.org", "tv", "Continue Watching, My List and new episodes of your shows.")
-            feedSection
+            podcastsSection
         }
         .formStyle(.grouped)
         .sheet(item: $signingIn) { s in
@@ -406,33 +397,34 @@ private struct AccountSettings: View {
         } footer: { foot(use) }
     }
 
-    private var feedSection: some View {
+    private var podcastsSection: some View {
         Section {
-            let h = accounts.member(.supercast, model)
-            ServiceRow(name: "Supercast", domain: "supercast.com", symbol: "waveform", health: h.0, status: h.1)
-            SecureField("Feed link", text: $feed, prompt: Text(accounts.feeds.isEmpty ? "Paste your private feed link" : "Paste another feed link"))
-                .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(addFeed)
+            let h = accounts.member(.podcasts, model), on = accounts.connected.contains(.podcasts)
+            ServiceRow(name: "Apple Podcasts", domain: "podcasts.apple.com", symbol: "waveform", health: h.0, status: h.1)
             HStack {
-                Button("Add Feed", action: addFeed).disabled(trimmedFeed.isEmpty)
-                if !accounts.feeds.isEmpty { Button("Test") { Task { await accounts.load(.supercast, model) } } }
+                if on { Button("Test") { Task { await accounts.load(.podcasts, model) } } }
+                else {
+                    Button("Connect") { Task { await accounts.connectPodcasts(model) } }
+                        .help("Reads the shows you follow from the Podcasts app on this Mac. Nothing in Podcasts changes.")
+                }
                 Spacer()
-                if !accounts.feeds.isEmpty { Button("Remove Feeds", role: .destructive) { accounts.removeFeeds(model) } }
+                if accounts.podcastsNeedAccess { fullDiskAccess }
+                if on { Button("Disconnect", role: .destructive) { accounts.disconnectPodcasts(model) } }
             }
-            .disabled(accounts.memberBusy.contains(.supercast))
-            if let line = note(accounts.memberNote[.supercast] ?? "", model.memberErrors[.supercast]) { foot(line) }
+            .disabled(accounts.memberBusy.contains(.podcasts))
+            if let line = note(accounts.memberNote[.podcasts] ?? "", model.memberErrors[.podcasts]) { foot(line) }
         } footer: {
             VStack(alignment: .leading, spacing: 10) {
-                foot("Private podcast episodes. Any private feed link works.")
+                foot("New episodes of the shows you follow.")
                 HealthLegend()
             }
         }
     }
 
-    private var trimmedFeed: String { feed.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func addFeed() {
-        let f = trimmedFeed
-        guard !f.isEmpty, !accounts.memberBusy.contains(.supercast) else { return }
-        Task { if await accounts.addFeed(f, model) { feed = "" } }
+    private var fullDiskAccess: some View {
+        Button("Full Disk Access…") {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+        }
     }
 
     private func note(_ own: String, _ error: String?) -> String? { own.isEmpty ? error : own }

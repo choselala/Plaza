@@ -1,4 +1,5 @@
 import AdonisKit
+import SQLite3
 import XCTest
 @testable import PlazaCore
 
@@ -244,13 +245,38 @@ final class MemberTests: XCTestCase {
         XCTAssertNil(Substack.media(try j(#"{"post":{"video_upload_id":"../x","podcast_url":"http://x.test/a"}}"#)))
     }
 
-    /// A feed address must never reach an item, which is cached on disk.
-    func testPrivateFeedItemsCarryNoAddress() throws {
-        let xml = "<rss><channel><title>Show</title><item><title>E</title><guid>https://feeds.test/SECRET/1</guid><link>https://feeds.test/SECRET</link><enclosure url=\"https://feeds.test/SECRET/1.mp3\" type=\"audio/mpeg\"/></item></channel></rss>"
-        let items = PrivateFeeds.items(FeedParser.parse(Data(xml.utf8)))
-        XCTAssertEqual(items.count, 1)
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(items), as: UTF8.self).contains("SECRET"))
-        XCTAssertNil(PrivateFeeds.link("http://feeds.test/x")); XCTAssertNil(PrivateFeeds.link("nonsense"))
+    /// Newest episodes of followed shows only, changes still in the -wal file included, and no audio address in an item.
+    func testApplePodcastsLibrary() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("MTLibrary.sqlite")
+        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .noLibrary) }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path, &db), SQLITE_OK); defer { sqlite3_close(db) }
+        func run(_ q: String) { XCTAssertEqual(sqlite3_exec(db, q, nil, nil, nil), SQLITE_OK, q) }
+        run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")
+        run("CREATE TABLE ZMTPODCAST (Z_PK INTEGER PRIMARY KEY, ZTITLE TEXT, ZSUBSCRIBED INTEGER, ZARTWORKTEMPLATEURL TEXT)")
+        run("CREATE TABLE ZMTEPISODE (ZPODCAST INTEGER, ZUUID TEXT, ZTITLE TEXT, ZPUBDATE REAL, ZDURATION REAL, ZENCLOSUREURL TEXT)")
+        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .empty) }
+        run("INSERT INTO ZMTPODCAST VALUES (1,'Mine',1,'https://art.test/a/{w}x{h}bb.{f}?token=SECRET'), (2,'Unfollowed',0,NULL)")
+        run("INSERT INTO ZMTEPISODE VALUES (1,'a','Old',100,60,'http://x.test/SECRET/a.mp3'), (1,'b','New',300,NULL,'https://x.test/SECRET/b.mp4'), (1,'c','Middle',200,60,'https://x.test/c.mp3'), (1,'d','Subscribers',400,60,NULL), (2,'e','Other',500,60,'https://x.test/e.mp3')")
+        let l = try ApplePodcasts.library(perShow: 2, at: file)
+        XCTAssertEqual(l.shows, 1)
+        XCTAssertEqual(l.items.map(\.sourceID), ["b", "c"])
+        XCTAssertEqual(l.items.map(\.kind), [.video, .audio])
+        XCTAssertEqual(l.items[0].published, Date(timeIntervalSinceReferenceDate: 300))
+        XCTAssertEqual(l.items[0].thumbnail?.absoluteString, "https://art.test/a/600x600bb.jpg")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(l.items), as: UTF8.self).contains("SECRET"))
+        XCTAssertEqual(try ApplePodcasts.stream("a", at: file).absoluteString, "https://x.test/SECRET/a.mp3")
+        XCTAssertThrowsError(try ApplePodcasts.stream("zz", at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .gone) }
+        run("ALTER TABLE ZMTEPISODE RENAME COLUMN ZUUID TO ZOTHER")
+        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .changed) }
+    }
+
+    func testOldSourceNameStillReads() throws {
+        XCTAssertEqual(try JSONDecoder().decode([Source].self, from: Data(#"["supercast","podcasts","pbs"]"#.utf8)), [.podcasts, .podcasts, .pbs])
+        XCTAssertEqual(String(decoding: try JSONEncoder().encode([Source.podcasts]), as: UTF8.self), #"["podcasts"]"#)
     }
 }
 

@@ -6,7 +6,6 @@ import Foundation
 public enum Secrets {
     public enum Account: String, Sendable {
         case vimeoToken = "vimeo"
-        case supercastFeed = "supercast-feed"
         case googleRefresh = "google-refresh"
         case relaySecret = "m1-relay-secret"
     }

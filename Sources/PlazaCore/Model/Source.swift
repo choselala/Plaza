@@ -1,7 +1,16 @@
 import Foundation
 
 public enum Source: String, Codable, CaseIterable, Sendable {
-    case youtube, patreon, substack, vimeo, pbs, supercast
+    case youtube, patreon, substack, vimeo, pbs, podcasts
+
+    /// Files written before 2026-12-23 may still say "supercast".
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer(), raw = try c.decode(String.self)
+        guard let s = Source(rawValue: raw == "supercast" ? "podcasts" : raw) else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unknown source")
+        }
+        self = s
+    }
 
     public var displayName: String {
         switch self {
@@ -10,23 +19,23 @@ public enum Source: String, Codable, CaseIterable, Sendable {
         case .substack: return "Substack"
         case .vimeo: return "Vimeo"
         case .pbs: return "PBS Passport"
-        case .supercast: return "Supercast"
+        case .podcasts: return "Podcasts"
         }
     }
 
     /// Paid sources win when the same video exists on two platforms (e.g. a creator on both Patreon and YouTube).
     public var isPaid: Bool {
         switch self {
-        case .patreon, .pbs, .supercast: return true
+        case .patreon, .pbs: return true
         case .substack: return true        // only paid posts are shown as Substack's copy
-        case .youtube, .vimeo: return false
+        case .youtube, .vimeo, .podcasts: return false
         }
     }
 
     /// Download button allowed (audit flag: never YouTube).
     public var allowsDownload: Bool {
         switch self {
-        case .patreon, .substack, .supercast: return true
+        case .patreon, .substack, .podcasts: return true
         case .youtube, .vimeo, .pbs: return false
         }
     }

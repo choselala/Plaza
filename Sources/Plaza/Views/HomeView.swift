@@ -145,7 +145,7 @@ struct ContinueBar: View {
     var item: Item { spot.item }
     var body: some View {
         HStack(spacing: 20) {
-            Thumbnail(url: item.thumbnail).frame(width: 160, height: 90)
+            Thumbnail(item: item).frame(width: 160, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .saturation(model.greyscale ? 0 : 1)
             VStack(alignment: .leading, spacing: 8) {
