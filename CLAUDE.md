@@ -80,10 +80,9 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
-- **2026-12-23 (m4): AdonisKit phase K3, on branch `claude/adoniskit-k3-f1b267`, not merged.** Plaza's own `JSONValue`,
+- **2026-12-23 (m4): AdonisKit phase K3 (v0.3.0).** Plaza's own `JSONValue`,
   `AppLog`, `Keychain` and web client are replaced by the shared ones (`Vendor/AdonisKit`); behaviour is meant to be the
-  same. The package side is on AdonisKit branch `k3-plaza`: after it is merged and tagged, run
-  `tools/sync-adoniskit.sh <tag>` so `SOURCE.txt` names the tag. `build.sh` now stamps `CFBundleVersion` from
+  same. `build.sh` now stamps `CFBundleVersion` from
   `git rev-list --count HEAD` (`PLAZA_BUILD` is gone); local builds still say "0.1-dev", a `CI=true` build says "0.1.<n>".
   Checked on the m4 with an isolated copy and public videos: Home, Random 10, anonymous playback with chapters, Resume,
   the app menu, a live feed, SponsorBlock (same answer as the old client). 15 tests pass. Not checked: anything signed in
