@@ -39,7 +39,7 @@ enum MemberLibrary {
     @MainActor static func confirm(_ s: Source) async throws -> String {
         switch s {
         case .patreon: return Patreon.userName(try await SiteSession.patreon.json(Patreon.membershipsURL)) ?? ""
-        case .substack: _ = try await SiteSession.substack.json(Substack.subscriptionsURL); return ""
+        case .substack: _ = try await SiteSession.substack.json(Substack.subscriptionsURL()); return ""
         default: return ""
         }
     }
@@ -66,9 +66,15 @@ enum MemberLibrary {
                 return posts.compactMap { Patreon.item(from: $0, creator: c.name) }
             }
         case .substack:
-            let j = try await SiteSession.substack.json(Substack.subscriptionsURL)
-            guard j["publications"]?.array != nil else { throw SiteSession.Problem.unreadable("Substack") }
-            let all = Substack.publications(j).sorted { $0.paid && !$1.paid }        // paid ones first
+            var found: [Substack.Publication] = [], cursor: String?
+            for _ in 0..<10 {
+                let j = try await SiteSession.substack.json(Substack.subscriptionsURL(cursor: cursor))
+                guard j["publications"]?.array != nil else { throw SiteSession.Problem.unreadable("Substack") }
+                found += Substack.publications(j).filter { p in !found.contains { $0.id == p.id } }
+                guard let next = Substack.nextCursor(j), next != cursor else { break }
+                cursor = next
+            }
+            let all = found.filter(\.paid) + found.filter { !$0.paid }        // paid ones first
             let list = Array(all.prefix(60)); skipped = all.count - list.count; count = list.count
             let api = Substack()
             try await each(list, name: \.name) { try await api.mediaPosts($0) }

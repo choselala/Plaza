@@ -85,11 +85,14 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
   only its address is read), a private feed link for Supercast (Keychain), and for YouTube **Install Engine** and **Choose Google
   File…**. Lists: `MemberLibrary` (Patreon and Substack through the signed-in session, at most hourly; one cache file each).
   PBS is its own site inside Plaza, from the PBS tile on Home. `engine/approved.json` now names the m5's versions with hashes
-  checked against the makers' lists ("manual", until the m1 canary runs). 22 tests pass. Checked by eye with an isolated copy: the
+  checked against the makers' lists ("manual", until the m1 canary runs). Checked by eye with an isolated copy: the
   three sign-in pages, public Substack video and audio, a public Patreon video.
-  **Not checked, needs Adam's sign-ins:** Patreon's membership list, Substack's subscription list, paid posts, the PBS screen, PBS after
-  sign-in and Passport (copy-protected) titles, a real Supercast feed, Install Engine's download. The first two shapes come from
-  other people's notes: if a list stays empty after sign-in, look at `Patreon.campaigns` / `Substack.publications` first.
+  **Then with Adam's own accounts (m4):** Patreon 22 items from 3 creators; Substack 7 items from 9 publications (its site's own
+  request is `/api/v1/subscriptions/page_v2`, paged; the older address answers 400 when signed in); PBS opens signed in, also after a
+  restart. PBS's account page always asks for the password again, so it can't be used as a check: arriving on www.pbs.org from the
+  sign-in form is the sign. 23 tests. **Not checked:** playing a paid Patreon or Substack post, a PBS or Passport video, a real
+  Supercast feed. YouTube on the m4 still needs google-oauth.json. Home's "PBS" and "Not connected yet" are separate headings from the
+  next build on.
 - **2026-12-23 (m4): Settings window and Vimeo.** Settings… (⌘,) in the house layout: General · Library · Player (SponsorBlock
   switches) · Accounts · Advanced · Updates (`Views/SettingsView.swift`, look from the shared `SettingsKit`). No Shared Keys
   File section on purpose: Plaza's tokens never go to iCloud. Accounts: YouTube (connect, import from Safari) and Vimeo (paste a

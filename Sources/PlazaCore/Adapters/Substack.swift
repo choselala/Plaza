@@ -1,7 +1,7 @@
 import AdonisKit
 import Foundation
 
-/// Substack: the list of publications comes from the signed-in session (`/api/v1/subscriptions`), each publication's
+/// Substack: the list of publications comes from the signed-in session (`/api/v1/subscriptions/page_v2`), each publication's
 /// posts from its public archive (no cookies sent), and one post's media from the session at play time.
 public struct Substack: Sendable {
     public struct Publication: Equatable, Sendable {
@@ -17,7 +17,15 @@ public struct Substack: Sendable {
     private let net: Net
     public init(net: Net = .shared) { self.net = net }
 
-    public static let subscriptionsURL = URL(string: "https://substack.com/api/v1/subscriptions")!
+    /// The request Substack's own site makes, one page at a time.
+    public static func subscriptionsURL(cursor: String? = nil) -> URL {
+        var c = URLComponents(string: "https://substack.com/api/v1/subscriptions/page_v2")!
+        if let cursor { c.queryItems = [URLQueryItem(name: "cursor", value: cursor)] }
+        return c.url!
+    }
+
+    /// Where the next page starts; nil on the last one.
+    public static func nextCursor(_ j: JSONValue) -> String? { j["nextCursor"]?.string.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// Publications in the signed-in list. A plan counts as paid only when Substack says so; an unknown word is free.
     public static func publications(_ j: JSONValue) -> [Publication] {

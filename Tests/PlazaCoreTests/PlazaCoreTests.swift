@@ -212,6 +212,12 @@ final class MemberTests: XCTestCase {
         XCTAssertEqual(try media(#"{"embed":{"url":"https://notyoutube.com/watch?v=aqz-KE-bpKQ"}}"#), .none)
     }
 
+    func testSubstackPages() throws {
+        XCTAssertNil(Substack.nextCursor(try j(#"{"nextCursor":null}"#)))
+        XCTAssertEqual(Substack.nextCursor(try j(#"{"nextCursor":"a&b"}"#)), "a&b")
+        XCTAssertEqual(Substack.subscriptionsURL(cursor: "a&b").absoluteString, "https://substack.com/api/v1/subscriptions/page_v2?cursor=a%26b")
+    }
+
     func testSubstackHidesPaidPostsOnFreePlans() throws {
         let pubs = Substack.publications(try j(#"{"subscriptions":[{"publication_id":1,"membership_state":"subscribed"},{"publication_id":2,"membership_state":"free_signup"}],"publications":[{"id":1,"name":"P","subdomain":"p"},{"id":2,"name":"F","subdomain":"f"},{"id":3,"name":"Mine","subdomain":"m"},{"id":2,"name":"Bad","subdomain":"a.b/"}]}"#))
         XCTAssertEqual(pubs.map(\.paid), [true, false])

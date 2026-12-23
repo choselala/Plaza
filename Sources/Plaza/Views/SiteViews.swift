@@ -61,7 +61,8 @@ struct SignInSheet: View {
     /// Asks the site whether the sign-in worked. Nil means yes and closes the window; otherwise it's the reason.
     let confirm: () async -> String?
     @State private var address: URL?
-    @State private var finished: URL?
+    @State private var sawForm = false
+    @State private var landed = false
     @State private var checking = false
     @State private var note = ""
 
@@ -79,10 +80,13 @@ struct SignInSheet: View {
             .padding(12)
             Divider()
             SiteWebView(session: session, url: session.signInURL) { u, loaded in
-                if loaded { finished = u }
                 let moved = u.host != address?.host || u.path != address?.path
                 address = u
-                if moved || loaded, Self.isPastSignIn(u, session.source) { Task { await check(quiet: true) } }
+                if session.source == .pbs {
+                    if loaded, u.host == "login.publicmediasignin.org" { sawForm = true }
+                    landed = loaded && sawForm && Self.isPastSignIn(u, .pbs)
+                }
+                if loaded || moved, Self.isPastSignIn(u, session.source) { Task { await check(quiet: true) } }
             }
             Divider()
             Text(Self.hint(session.source)).font(.caption).foregroundStyle(.secondary).padding(8)
@@ -93,12 +97,11 @@ struct SignInSheet: View {
     private func check(quiet: Bool) async {
         guard !checking else { return }
         checking = true; defer { checking = false }
-        if session.source == .pbs {
-            // PBS has no list to ask for: its account page only opens once signed in.
-            guard let a = finished, a == address, Self.isPastSignIn(a, .pbs) else {
-                if !quiet { note = "Not signed in yet" }
-                return
-            }
+        // PBS has no list to ask for, and its account page always wants the password again. After a sign-in it hands
+        // over to pbs.org, so arriving there from the form is the sign.
+        if session.source == .pbs, !landed {
+            if !quiet { note = "Not signed in yet" }
+            return
         }
         if let why = await confirm() { if !quiet { note = why } } else { dismiss() }
     }
@@ -107,7 +110,7 @@ struct SignInSheet: View {
         let path = u.path.lowercased()
         let onForm = ["login", "sign-in", "signin", "signup", "sign-up", "oauth", "auth"].contains { path.contains($0) }
         switch s {
-        case .pbs: return u.host == "account.pbs.org" && path.hasPrefix("/accounts") && !onForm
+        case .pbs: return u.host == "www.pbs.org" && !onForm
         case .patreon: return u.host == "www.patreon.com" && !onForm
         case .substack: return (u.host == "substack.com" || u.host?.hasSuffix(".substack.com") == true) && !onForm
         default: return false

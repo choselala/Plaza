@@ -33,12 +33,16 @@ struct HomeView: View {
                         }
                     }
                 }
-                Shelf(title: unconnected.isEmpty ? "PBS" : "PBS · Not connected yet") {
+                Shelf(title: "PBS") {
                     SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "My List" : "Sign in", width: model.cardWidth) {
                         if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
                     }
-                    ForEach(unconnected, id: \.self) { s in
-                        SourceTile(source: s, note: "Connect in Settings", width: model.cardWidth, action: openAccounts)
+                }
+                if !unconnected.isEmpty {
+                    Shelf(title: "Not connected yet") {
+                        ForEach(unconnected, id: \.self) { s in
+                            SourceTile(source: s, note: "Connect in Settings", width: model.cardWidth, action: openAccounts)
+                        }
                     }
                 }
                 Shelf(title: "Watch later") {
