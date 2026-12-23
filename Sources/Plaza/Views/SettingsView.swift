@@ -163,7 +163,6 @@ final class AccountsModel {
     func member(_ s: Source, _ m: AppModel) -> (Health, String) {
         if memberBusy.contains(s) { return (.off, "Loading…") }
         guard connected.contains(s) else { return (.off, "Not connected") }
-        if s == .pbs { return (.ok, "Signed in") }
         if m.memberErrors[s] != nil { return (m.members[s]?.problem == nil ? .bad : .warn, "Needs a look") }
         guard let snap = m.members[s] else { return (.warn, "Connected · not loaded yet") }
         let who = UserDefaults.standard.string(forKey: "memberName.\(s.rawValue)") ?? ""
@@ -178,7 +177,7 @@ final class AccountsModel {
             SiteSession.of(s)?.isConnected = true
             memberNote[s] = nil
             reload()
-            if s != .pbs { Task { await load(s, m) } }
+            Task { await load(s, m) }
             return nil
         } catch SiteSession.Problem.signedOut { return "Not signed in yet" }
         catch { return Redact.text(error.localizedDescription) }
@@ -188,7 +187,7 @@ final class AccountsModel {
         memberBusy.insert(s); defer { memberBusy.remove(s) }
         await m.refreshMember(s, force: true)
         if let snap = m.members[s], m.memberErrors[s] == nil {
-            memberNote[s] = "\(snap.items.count) videos and episodes from \(snap.creators) \(s == .supercast ? "feeds" : s == .substack ? "publications" : "creators")"
+            memberNote[s] = "\(snap.items.count) videos and episodes from \(snap.creators) \(s == .supercast ? "feeds" : s == .pbs ? "lists and shows" : s == .substack ? "publications" : "creators")"
         } else { memberNote[s] = nil }
     }
 
@@ -382,7 +381,7 @@ private struct AccountSettings: View {
 
             siteSection(.patreon, "patreon.com", "person.2", "Video and audio from creators you support.")
             siteSection(.substack, "substack.com", "text.book.closed", "Video and audio posts you can open.")
-            siteSection(.pbs, "pbs.org", "tv", "Plays in PBS's own player, from the PBS tile on Home.")
+            siteSection(.pbs, "pbs.org", "tv", "Continue Watching, My List and new episodes of your shows.")
             feedSection
         }
         .formStyle(.grouped)
@@ -397,7 +396,7 @@ private struct AccountSettings: View {
             ServiceRow(name: s.displayName, domain: domain, symbol: symbol, health: h.0, status: h.1)
             HStack {
                 Button(on ? "Sign In Again…" : "Sign In…") { signingIn = s }
-                if on, s != .pbs { Button("Test") { Task { await accounts.load(s, model) } } }
+                if on { Button("Test") { Task { await accounts.load(s, model) } } }
                 Spacer()
                 if on { Button("Sign Out", role: .destructive) { Task { await accounts.signOut(s, model) } } }
             }

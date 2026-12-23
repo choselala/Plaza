@@ -212,6 +212,23 @@ final class MemberTests: XCTestCase {
         XCTAssertEqual(try media(#"{"embed":{"url":"https://notyoutube.com/watch?v=aqz-KE-bpKQ"}}"#), .none)
     }
 
+    func testPBSLists() throws {
+        let show = #"{"slug":"nova","title":"NOVA","resource_type":"show"}"#
+        let list = try j("""
+        {"results":[{"content":{"slug":"universe-ajw9mx","title":"Universe","legacy_tp_media_id":1,"video_type":"full_length","duration":3204,
+        "premiere_date":"2026-12-16T00:00:00-05:00","images":{"asset-mezzanine-16x9":"https://image.pbs.org/a.jpg"},"parent":{"season":{"show":\(show)}}}},
+        {"content":{"slug":"clip-1","title":"Clip","legacy_tp_media_id":2,"video_type":"clip"}},
+        {"content":{"slug":"../x","title":"Bad","legacy_tp_media_id":3}}]}
+        """)
+        XCTAssertEqual(PBS.videos(list).map(\.sourceID), ["universe-ajw9mx", "clip-1"])
+        XCTAssertEqual(PBS.videos(list, fullOnly: true).map(\.creator), ["NOVA"])
+        XCTAssertNotNil(PBS.videos(list)[0].published)
+        XCTAssertEqual(PBS.shows(try j("[{\"content\":\(show)}]")), [PBS.Show(slug: "nova", title: "NOVA")])
+        let id = "f72458fd-42e6-4878-b05b-2eac9e18ad97"
+        XCTAssertEqual(PBS.newestSeason(#"\"ordinal\":2,\"item_type\":\"season\",\"cid\":\"00000000-0000-0000-0000-000000000000\" \"ordinal\":53,\"item_type\":\"season\",\"cid\":\""# + id), id)
+        XCTAssertNil(PBS.episodesURL(show: "a/b", season: id))
+    }
+
     func testSubstackPages() throws {
         XCTAssertNil(Substack.nextCursor(try j(#"{"nextCursor":null}"#)))
         XCTAssertEqual(Substack.nextCursor(try j(#"{"nextCursor":"a&b"}"#)), "a&b")

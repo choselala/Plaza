@@ -26,6 +26,7 @@ final class AppModel {
     var mode: ViewMode = .home
     var playing: Item?
     var showingPBS = false
+    var pbsPage: URL?           // a page to open there instead of My List
 
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {
@@ -104,8 +105,9 @@ final class AppModel {
         async let p: Void = refreshMember(.patreon, force: force)
         async let s: Void = refreshMember(.substack, force: force)
         async let c: Void = refreshMember(.supercast, force: force)
+        async let b: Void = refreshMember(.pbs, force: force)
         await refreshYouTube(force: force)
-        _ = await (v, p, s, c)
+        _ = await (v, p, s, c, b)
     }
 
     func refreshVimeo(force: Bool = false) async {

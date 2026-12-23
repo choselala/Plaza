@@ -9,6 +9,7 @@ struct SiteWebView: NSViewRepresentable {
     let session: SiteSession
     let url: URL
     /// The address, and whether that page has finished loading (an address can still redirect before that).
+    var rules: WKContentRuleList?
     var onAddress: (URL, Bool) -> Void = { _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(onAddress) }
@@ -17,6 +18,8 @@ struct SiteWebView: NSViewRepresentable {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = session.store
         c.preferences.isElementFullscreenEnabled = true
+        if let rules { c.userContentController.add(rules) }
+        if session.source == .pbs { c.applicationNameForUserAgent = PBSBlocker.browserName }
         let v = WKWebView(frame: .zero, configuration: c)
         v.uiDelegate = context.coordinator
         v.navigationDelegate = context.coordinator
@@ -61,8 +64,6 @@ struct SignInSheet: View {
     /// Asks the site whether the sign-in worked. Nil means yes and closes the window; otherwise it's the reason.
     let confirm: () async -> String?
     @State private var address: URL?
-    @State private var sawForm = false
-    @State private var landed = false
     @State private var checking = false
     @State private var note = ""
 
@@ -82,28 +83,24 @@ struct SignInSheet: View {
             SiteWebView(session: session, url: session.signInURL) { u, loaded in
                 let moved = u.host != address?.host || u.path != address?.path
                 address = u
-                if session.source == .pbs {
-                    if loaded, u.host == "login.publicmediasignin.org" { sawForm = true }
-                    landed = loaded && sawForm && Self.isPastSignIn(u, .pbs)
-                }
                 if loaded || moved, Self.isPastSignIn(u, session.source) { Task { await check(quiet: true) } }
             }
             Divider()
             Text(Self.hint(session.source)).font(.caption).foregroundStyle(.secondary).padding(8)
         }
         .frame(width: 600, height: 620)
+        .task { if session.source == .pbs { await check(quiet: true) } }      // its form asks even when he's still signed in
     }
 
     private func check(quiet: Bool) async {
         guard !checking else { return }
         checking = true; defer { checking = false }
-        // PBS has no list to ask for, and its account page always wants the password again. After a sign-in it hands
-        // over to pbs.org, so arriving there from the form is the sign.
-        if session.source == .pbs, !landed {
-            if !quiet { note = "Not signed in yet" }
-            return
+        // pbs.org finishes its own sign-in a moment after its page has loaded.
+        for again in (0..<(session.source == .pbs && quiet ? 3 : 1)).reversed() {
+            guard let why = await confirm() else { return dismiss() }
+            if !quiet { note = why }
+            if again > 0 { try? await Task.sleep(for: .seconds(2)) }
         }
-        if let why = await confirm() { if !quiet { note = why } } else { dismiss() }
     }
 
     static func isPastSignIn(_ u: URL, _ s: Source) -> Bool {
@@ -131,19 +128,22 @@ struct SignInSheet: View {
 struct PBSScreen: View {
     @Environment(AppModel.self) private var app
     @State private var address: URL?
+    @State private var rules: WKContentRuleList?
+    @State private var ready = false
     static let myList = URL(string: "https://www.pbs.org/my-list/shows/")!
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                RoundIcon(symbol: "chevron.left", size: 36) { app.showingPBS = false }.help("Back to Plaza")
+                RoundIcon(symbol: "chevron.left", size: 36) { app.showingPBS = false; app.pbsPage = nil }.help("Back to Plaza")
                 Text("PBS Passport").font(Theme.display(14)).foregroundStyle(Theme.text)
                 Text(address?.host ?? "").font(Theme.body(12)).foregroundStyle(Theme.muted)
                 Spacer()
                 Text("Passport plays only on a U.S. or Canada connection").font(Theme.body(12)).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 28).padding(.top, 14).frame(height: 68)
-            SiteWebView(session: .pbs, url: Self.myList) { u, _ in address = u }
+            if ready { SiteWebView(session: .pbs, url: app.pbsPage ?? Self.myList, rules: rules) { u, _ in address = u } } else { Spacer() }
         }
+        .task { rules = await PBSBlocker.rules(); ready = true }
     }
 }

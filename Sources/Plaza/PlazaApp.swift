@@ -53,6 +53,8 @@ struct ContentView: View {
             Theme.bg.ignoresSafeArea()
             if let item = model.playing, item.source == .vimeo {
                 VimeoPlayerScreen(item: item).transition(.opacity)
+            } else if let item = model.playing, item.source == .pbs {
+                PBSPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing {
                 PlayerScreen(item: item).id(item.id).transition(.opacity)       // no top bar, no Québec flag during playback
             } else if model.showingPBS {

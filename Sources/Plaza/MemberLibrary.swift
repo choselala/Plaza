@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import PlazaCore
 
-/// Patreon, Substack and Supercast lists, one small cache file each. Titles and page links only: never a stream, a
+/// Patreon, Substack, PBS and Supercast lists, one small cache file each. Titles and page links only: never a stream, a
 /// cookie or a feed address.
 struct MemberSnapshot: Codable {
     var fetched: Date
@@ -12,7 +12,7 @@ struct MemberSnapshot: Codable {
 }
 
 enum MemberLibrary {
-    static let sources: [Source] = [.patreon, .substack, .supercast]
+    static let sources: [Source] = [.patreon, .substack, .pbs, .supercast]
 
     private static func cacheURL(_ s: Source) -> URL { Paths.support.appendingPathComponent("\(s.rawValue).json") }
 
@@ -40,6 +40,7 @@ enum MemberLibrary {
         switch s {
         case .patreon: return Patreon.userName(try await SiteSession.patreon.json(Patreon.membershipsURL)) ?? ""
         case .substack: _ = try await SiteSession.substack.json(Substack.subscriptionsURL()); return ""
+        case .pbs: _ = try await SiteSession.pbs.json(PBS.videoLists[0]); return ""
         default: return ""
         }
     }
@@ -56,6 +57,7 @@ enum MemberLibrary {
             if failed > 0, failed == list.count, let firstError { throw firstError }
         }
         let count: Int
+        var first: [String] = []        // PBS: what he's watching and saved stays ahead of the newest episodes
         switch s {
         case .patreon:
             let all = Patreon.campaigns(try await SiteSession.patreon.json(Patreon.membershipsURL))
@@ -78,6 +80,19 @@ enum MemberLibrary {
             let list = Array(all.prefix(60)); skipped = all.count - list.count; count = list.count
             let api = Substack()
             try await each(list, name: \.name) { try await api.mediaPosts($0) }
+        case .pbs:
+            try await each(PBS.videoLists, name: { _ in "" }) { PBS.videos(try await SiteSession.pbs.json($0)) }
+            let shows = Array(PBS.shows(try await SiteSession.pbs.json(PBS.showList)).prefix(20))
+            count = PBS.videoLists.count + shows.count
+            let mine = items; items = []
+            try await each(shows, name: \.title) { s in
+                guard let page = PBS.showURL(s.slug) else { return [] }
+                let html = String(decoding: try await Net.shared.get(page).0, as: UTF8.self)
+                guard let season = PBS.newestSeason(html), let u = PBS.episodesURL(show: s.slug, season: season) else { throw SiteSession.Problem.unreadable("PBS") }
+                return Array(PBS.videos(try await SiteSession.pbs.json(u), fullOnly: true).prefix(10))
+            }
+            first = mine.map(\.id)
+            items = mine + items
         case .supercast:
             let list = PrivateFeeds.saved; count = list.count
             try await each(list, name: { _ in "" }) { Array(PrivateFeeds.items(try await PrivateFeeds.fetch($0)).prefix(50)) }
@@ -85,6 +100,7 @@ enum MemberLibrary {
         }
         var seen = Set<String>()
         items = items.filter { seen.insert($0.id).inserted }.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
+        items = first.compactMap { id in items.first { $0.id == id } } + items.filter { !first.contains($0.id) }
         let notes = [failed > 0 ? "\(failed) of \(count) didn't load" : nil, skipped > 0 ? "\(skipped) more not read" : nil].compactMap { $0 }
         return MemberSnapshot(fetched: Date(), items: items, creators: count, problem: notes.isEmpty ? nil : notes.joined(separator: " · "))
     }

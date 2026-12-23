@@ -6,7 +6,7 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
 
-    private var unconnected: [Source] { MemberLibrary.sources.filter { model.members[$0] == nil } }
+    private var unconnected: [Source] { MemberLibrary.sources.filter { $0 != .pbs && model.members[$0] == nil } }
     private func openAccounts() {
         UserDefaults.standard.set("accounts", forKey: "settingsTab")
         openSettings()
@@ -26,7 +26,7 @@ struct HomeView: View {
                         ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }
                     }
                 }
-                ForEach(MemberLibrary.sources, id: \.self) { s in
+                ForEach(MemberLibrary.sources.filter { $0 != .pbs }, id: \.self) { s in
                     if let items = model.members[s]?.items, !items.isEmpty {
                         Shelf(title: s.displayName) {
                             ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }
@@ -34,7 +34,8 @@ struct HomeView: View {
                     }
                 }
                 Shelf(title: "PBS") {
-                    SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "My List" : "Sign in", width: model.cardWidth) {
+                    ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                    SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
                         if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
                     }
                 }
