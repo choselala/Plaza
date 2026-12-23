@@ -122,14 +122,41 @@ public struct YtDlp: Sendable {
     /// The jar is mode 0600 and lives in Application Support; engines get it only for the duration of a call.
     public func importSafariCookies(to jar: URL) async throws {
         try Paths.ensure(jar.deletingLastPathComponent())
+        // Into a fresh file first: a failed import must not replace a jar that still works.
+        let fresh = jar.deletingLastPathComponent().appendingPathComponent("import-\(UUID().uuidString).cookies")
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        guard FileManager.default.createFile(atPath: fresh.path, contents: Data("# Netscape HTTP Cookie File\n".utf8),
+                                             attributes: [.posixPermissions: 0o600]) else { throw ImportProblem.notReadable }
         let args = ["--no-warnings", "--ignore-config", "--js-runtimes", "deno:\(deno.path)",
-                    "--cookies-from-browser", "safari", "--cookies", jar.path,
+                    "--cookies-from-browser", "safari", "--cookies", fresh.path,
                     "--flat-playlist", "-I", "1:1", "-J", ":ytwatchlater"]
         let r = try await Shell.run(binary, args, timeout: 120)
-        guard FileManager.default.fileExists(atPath: jar.path) else {
-            throw Shell.Failed(tool: "yt-dlp", status: r.status, stderr: r.stderr.isEmpty ? "no cookie jar written (Full Disk Access?)" : r.stderr)
+        let text = (try? String(contentsOf: fresh, encoding: .utf8)) ?? ""
+        guard Self.isSignedInJar(text) else {
+            let blocked = r.stderr.contains("Operation not permitted") || r.stderr.contains("Permission denied")
+            throw blocked ? ImportProblem.notReadable : ImportProblem.signedOut
         }
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: jar.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fresh.path)
+        if FileManager.default.fileExists(atPath: jar.path) { _ = try FileManager.default.replaceItemAt(jar, withItemAt: fresh) }
+        else { try FileManager.default.moveItem(at: fresh, to: jar) }
+    }
+
+    public enum ImportProblem: LocalizedError, Equatable {
+        case notReadable, signedOut
+        public var errorDescription: String? {
+            switch self {
+            case .notReadable: return "Plaza needs Full Disk Access to read Safari's cookies"
+            case .signedOut: return "Safari isn't signed in to YouTube"
+            }
+        }
+    }
+
+    /// True when a Netscape jar holds a YouTube sign-in. Looks at domains and names only, never at values.
+    static func isSignedInJar(_ text: String) -> Bool {
+        text.split(separator: "\n").contains { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false)
+            return f.count >= 7 && f[0].hasSuffix("youtube.com") && f[5] == "LOGIN_INFO"
+        }
     }
 
     public static var youtubeJar: URL { Paths.support.appendingPathComponent("sessions/youtube.cookies") }

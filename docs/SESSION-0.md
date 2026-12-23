@@ -34,15 +34,14 @@ Plaza reads YouTube cookies from Safari's cookie file, which macOS protects.
 ## 4. Vimeo token (5 minutes)
 1. Go to https://developer.vimeo.com/apps → **Create an app** (name `Plaza`, personal use, no other users).
 2. In the app → **Generate an access token** → **Authenticated (you)** → scopes **Public** and **Private** → Generate.
-3. Copy the token. In Terminal, run (paste the token where it says):
-   `security add-generic-password -a vimeo -s com.adamwilcox.plaza -w 'PASTE_TOKEN_HERE'`
+3. Copy the token. In Plaza: Settings → Accounts → Vimeo → paste it → **Connect**.
 
 ## 5. Supercast feed (2 minutes)
 1. Sign in at supercast.com → your subscriptions → the show → copy the **private RSS feed** link.
-2. In Terminal: `security add-generic-password -a supercast-feed -s com.adamwilcox.plaza -w 'PASTE_URL_HERE'`
+2. In Plaza: Settings → Accounts → Supercast → paste it → **Add Feed**.
 
 ## 6. Patreon, Substack, PBS
-Nothing to do yet: you'll sign in to these inside Plaza's own window once the app exists.
+In Plaza: Settings → Accounts → **Sign In…** next to each one.
 For Substack, type the 6-digit code from the email instead of clicking the link.
 For PBS, use your PBS account email and password, not "Sign in with Google".
 

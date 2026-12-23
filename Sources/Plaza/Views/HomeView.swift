@@ -4,6 +4,13 @@ import PlazaCore
 /// H01: New since last open (triage) · Continue bar · Subscriptions · paid sources · Watch later.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
+
+    private var unconnected: [Source] { MemberLibrary.sources.filter { $0 != .pbs && model.members[$0] == nil } }
+    private func openAccounts() {
+        UserDefaults.standard.set("accounts", forKey: "settingsTab")
+        openSettings()
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -14,11 +21,33 @@ struct HomeView: View {
                 Shelf(title: "Subscriptions", trailing: quebecNote) {
                     ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
                 }
-                Shelf(title: "Patreon · Substack · PBS · Supercast") {
-                    ForEach(DemoLibrary.paidCreators, id: \.name) { CreatorTile(source: $0.source, name: $0.name, width: model.cardWidth) }
+                if !model.vimeoFeed.isEmpty {
+                    Shelf(title: "Vimeo") {
+                        ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }
+                    }
+                }
+                ForEach(MemberLibrary.sources.filter { $0 != .pbs }, id: \.self) { s in
+                    if let items = model.members[s]?.items, !items.isEmpty {
+                        Shelf(title: s.displayName) {
+                            ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                        }
+                    }
+                }
+                Shelf(title: "PBS") {
+                    SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
+                        if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
+                    }
+                    ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                }
+                if !unconnected.isEmpty {
+                    Shelf(title: "Not connected yet") {
+                        ForEach(unconnected, id: \.self) { s in
+                            SourceTile(source: s, note: "Connect in Settings", width: model.cardWidth, action: openAccounts)
+                        }
+                    }
                 }
                 Shelf(title: "Watch later") {
-                    ForEach(model.savedForLater + model.watchLater.filter { !model.savedForLater.contains($0) }) {
+                    ForEach(model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }) {
                         CardView(item: $0, width: model.cardWidth)
                     }
                 }

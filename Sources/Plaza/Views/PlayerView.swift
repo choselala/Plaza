@@ -18,13 +18,36 @@ final class PlayerModel {
     var toast: String?
     let player = AVPlayer()
     private var observer: Any?
+    private var stopped = false
+
+    /// Patreon, Substack and Supercast. Returns the video to play instead when a post links to YouTube or Vimeo.
+    func startMember(_ item: Item, resumeAt: Double?) async -> Item? {
+        title = item.title; channel = item.creator; duration = item.duration ?? 0
+        do {
+            switch try await MemberLibrary.resolve(item) {
+            case .other(let o): return o
+            case .asset(let asset):
+                let length = try await asset.load(.duration).seconds
+                guard !stopped else { return nil }
+                if length.isFinite, length > 0 { duration = length }
+                player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+                observe()
+                if let at = resumeAt, at > 5 { await player.seek(to: CMTime(seconds: at, preferredTimescale: 600)); position = at }
+                guard !stopped else { return nil }
+                player.play()
+                isPlaying = true
+                state = .playing
+            }
+        } catch { state = .failed(Redact.text(error.localizedDescription)) }
+        return nil
+    }
 
     func start(_ item: Item, resumeAt: Double? = nil) async {
         title = item.title; channel = item.creator; duration = item.duration ?? 0
         do {
             let engine = try await YtDlp.current()
             let jar = FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path) ? YtDlp.youtubeJar : nil
-            async let segs = SponsorBlock().segments(for: item.sourceID)
+            async let segs = SponsorBlock().segments(for: item.sourceID, categories: SkipSettings.categories)
             // Anonymous first: signed-in requests only get split streams AVPlayer can't play (2026-12-06 finding).
             // The cookie jar is the fallback for sign-in-only videos (age-gate, members, bot check).
             var r: YtDlp.Resolved
@@ -80,6 +103,7 @@ final class PlayerModel {
     func seek(to s: Double) { player.seek(to: CMTime(seconds: s, preferredTimescale: 600)); position = s }
 
     func stop() {
+        stopped = true
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
         player.pause()
@@ -96,6 +120,14 @@ struct PlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoSurface(player: pm.player)
+            if item.kind == .audio, pm.state == .playing {
+                VStack(spacing: 18) {
+                    Thumbnail(url: item.thumbnail).frame(width: 420, height: 236)
+                        .overlay { if item.thumbnail == nil { Image(systemName: "waveform").font(.system(size: 54)).foregroundStyle(Theme.muted) } }
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    Text(item.title).font(Theme.display(16)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 620)
+                }
+            }
             switch pm.state {
             case .resolving:
                 VStack(spacing: 14) { ProgressView().controlSize(.large).tint(Theme.accent); Text("Getting the stream…").font(Theme.body(14)).foregroundStyle(Theme.muted) }
@@ -103,7 +135,9 @@ struct PlayerScreen: View {
                 VStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(Theme.accent)
                     Text(why).font(Theme.body(14)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 520)
-                    PillButton(title: "Open on YouTube", symbol: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
+                    if let u = item.pageURL {
+                        PillButton(title: "Open on \(item.source.displayName)", symbol: "arrow.up.right.square") { NSWorkspace.shared.open(u) }
+                    }
                 }
             case .playing: EmptyView()
             }
@@ -112,7 +146,7 @@ struct PlayerScreen: View {
                     RoundIcon(symbol: "chevron.left", size: 44) { close() }.help("Back")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pm.title).font(Theme.display(14)).foregroundStyle(Theme.text).lineLimit(1)
-                        Text("\(pm.channel) · YouTube").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                        Text("\(pm.channel) · \(item.source.displayName)").font(Theme.body(12)).foregroundStyle(Theme.muted)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -129,7 +163,10 @@ struct PlayerScreen: View {
             }
             .padding(24)
         }
-        .task { await pm.start(item, resumeAt: app.resumePoint(item)) }
+        .task {
+            guard item.source != .youtube else { return await pm.start(item, resumeAt: app.resumePoint(item)) }
+            if let other = await pm.startMember(item, resumeAt: app.resumePoint(item)), app.playing == item { app.playing = other }
+        }
         .task {
             // Save the spot every 10 s while playing (Resume).
             while !Task.isCancelled {

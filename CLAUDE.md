@@ -36,11 +36,11 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
     symlink, keep 3), `YtDlp` (resolve, flat playlists, Safari cookie import), `Signatures` (`rules/signatures.json`
     → repair ladder step).
   - `Adapters/` — `SponsorBlock` (hash-prefix route), `YouTubeAPI` (Data API v3, OAuth loopback + PKCE for the spike),
-    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` (public `/feed`), `Patreon` (stub:
-    needs a signed-in WebKit session, built with the app).
+    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` and `Patreon` (what their
+    JSON means; the app's `SiteSession` fetches it), `PrivateFeeds` (Supercast), `PBS` (its lists; no streams).
   - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
   - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
-- **Shared code (`Vendor/AdonisKit/`):** `PoliteNet`, `Keychain`, `JSONValue`, `AppLog`, `AppPaths`, copied from the
+- **Shared code (`Vendor/AdonisKit/`):** `PoliteNet`, `Keychain`, `JSONValue`, `AppLog`, `AppPaths`, `SettingsKit`, copied from the
   private AdonisKit package because this repo is public and CI can't fetch it. Never edit the copy: change the package,
   then `tools/sync-adoniskit.sh <tag>` (`--check` shows drift). It stops at personal details: those files become public.
 - **App (`Sources/Plaza/`):** `PlazaApp` (window + menu-bar mini), `AppModel` (view mode, toggles, triage), `DemoLibrary`
@@ -80,15 +80,44 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): PBS in Plaza's viewer, no ads.** `Adapters/PBS.swift` reads PBS's own lists (Continue Watching, My List, newest
+  episodes of saved shows) into a Home shelf; `Views/PBSPlayerView.swift` opens PBS's video page in Adam's session (PBS decides about
+  Passport), makes its player fill the window, starts it, reports the position (Resume) and leaves when it ends. `PBSBlocker` blocks
+  Google's ad loader and trackers on PBS. Two traps: PBS must see "Safari" in the browser name, or its fallback player stalls after
+  6 s; its JSON is labelled text/plain. If the page is redesigned, look at `iframe[name="player"]` first. 24 tests. Checked on the m4
+  with Adam's account: 13 videos, a Passport episode, no ads, position. Not checked: a copy-protected title, the end of a video.
+  Found: YouTube asked for a bot check on anonymous playback through NordVPN Boston; check after YouTube is connected on the m4.
+- **2026-12-23 (m4): Patreon, Substack, PBS and Supercast, and YouTube setup without Terminal.** Settings → Accounts has Sign In…
+  for Patreon, Substack and PBS (the site's own page in its own WebKit store, `SiteSession` + `SignInSheet`; no script on it,
+  only its address is read), a private feed link for Supercast (Keychain), and for YouTube **Install Engine** and **Choose Google
+  File…**. Lists: `MemberLibrary` (Patreon and Substack through the signed-in session, at most hourly; one cache file each).
+  PBS is its own site inside Plaza, from the PBS tile on Home. `engine/approved.json` now names the m5's versions with hashes
+  checked against the makers' lists ("manual", until the m1 canary runs). Checked by eye with an isolated copy: the
+  three sign-in pages, public Substack video and audio, a public Patreon video.
+  **Then with Adam's own accounts (m4):** Patreon 22 items from 3 creators; Substack 7 items from 9 publications (its site's own
+  request is `/api/v1/subscriptions/page_v2`, paged; the older address answers 400 when signed in); PBS opens signed in, also after a
+  restart. PBS's account page always asks for the password again, so it can't be used as a check: arriving on www.pbs.org from the
+  sign-in form is the sign. 23 tests. **Not checked:** playing a paid Patreon or Substack post, a PBS or Passport video, a real
+  Supercast feed. YouTube on the m4 still needs google-oauth.json. Home's "PBS" and "Not connected yet" are separate headings from the
+  next build on.
+- **2026-12-23 (m4): Settings window and Vimeo.** Settings… (⌘,) in the house layout: General · Library · Player (SponsorBlock
+  switches) · Accounts · Advanced · Updates (`Views/SettingsView.swift`, look from the shared `SettingsKit`). No Shared Keys
+  File section on purpose: Plaza's tokens never go to iCloud. Accounts: YouTube (connect, import from Safari) and Vimeo (paste a
+  token; saved only after Vimeo accepts it). Vimeo gets a Home shelf, joins Watch Later and Random 10, and plays in Vimeo's own
+  embedded player (`Views/VimeoPlayerView.swift`, decision 12) with Resume. A Safari import that finds no sign-in now fails and
+  keeps the old jar. 18 tests pass. Checked by eye on the m4 with an isolated copy and public videos. Not checked: a real Vimeo
+  token and its three lists (`/me/feed` may be retired), Connect Google and Import from Safari from the window.
+  Known: Vimeo's speed button shows (uploader's choice, `speed=0` is ignored); copy-protected videos may not start.
+  Still to do in Settings: the "official YouTube player" switch (decision 2).
 - **2026-12-23: shared code is v0.3.1** (log writer fix). `AppLog` used `FileHandle.write(_:)`, which raises an exception Swift can't catch when iCloud refuses the write (it crashed Release Feed twice). Now `write(contentsOf:)`. 15 tests pass.
 - **2026-12-23 (m4): AdonisKit phase K3 (v0.3.0).** Plaza's own `JSONValue`,
   `AppLog`, `Keychain` and web client are replaced by the shared ones (`Vendor/AdonisKit`); behaviour is meant to be the
   same. `build.sh` now stamps `CFBundleVersion` from
   `git rev-list --count HEAD` (`PLAZA_BUILD` is gone); local builds still say "0.1-dev", a `CI=true` build says "0.1.<n>".
   Checked on the m4 with an isolated copy and public videos: Home, Random 10, anonymous playback with chapters, Resume,
-  the app menu, a live feed, SponsorBlock (same answer as the old client). 15 tests pass. Not checked: anything signed in
-  (YouTube refresh, Watch Later, Vimeo), because the m4 isn't connected; a real sign-out or bot check (stubbed tests
-  only). There is no Settings window yet.
+  the app menu, a live feed, SponsorBlock (same answer as the old client). 15 tests pass. Signed-in
+  YouTube refresh, Watch Later and resume then checked on the m5. Not checked: a real sign-out or bot check (stubbed
+  tests only).
 - **2026-12-14 (m5): app icon** (amber retro TV on walnut). `AppIcon.icon` (Icon Composer master) and `AppIcon.icns` in `Support/` are copies from the Adonis repo (`icons/final/Plaza/`); change the icon there, then copy both again. `build.sh` compiles the `.icon` with `actool` into `Assets.car` (glass look, dark/tinted/clear modes; needs Xcode 26+, full paths), adds `CFBundleIconName` and `CFBundleIconFile` to the built Info.plist; if actool fails the `.icns` alone is used. Checked on the m5: `build/Plaza.app` builds, is signed, and shows the new icon through macOS's icon service (Clear Dark style on that Mac). Not checked: the Dock.
 - **Status (2026-12-05):** design approved (canvas), Fable audit done (`docs/AUDIT.md`), repo scaffolded from the
   Claude chat: docs, rules, engine manifest format, m1 canary, `PlazaCore` + `plaza-spike` and tests.

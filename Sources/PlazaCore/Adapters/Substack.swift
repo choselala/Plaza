@@ -1,59 +1,92 @@
 import AdonisKit
 import Foundation
 
-/// Substack: discovery from each publication's public `/feed` (RSS). Paid audio comes from the private podcast feed
-/// (Keychain); paid video needs the signed-in WebKit session (app, milestone 2) via `/api/v1/posts/<slug>`.
+/// Substack: the list of publications comes from the signed-in session (`/api/v1/subscriptions/page_v2`), each publication's
+/// posts from its public archive (no cookies sent), and one post's media from the session at play time.
 public struct Substack: Sendable {
-    public init() {}
-
-    /// "martyrmade" → https://martyrmade.substack.com/feed ; a custom domain is passed as a full host.
-    public static func feedURL(_ publication: String) -> URL {
-        if publication.contains(".") { return URL(string: "https://\(publication)/feed")! }
-        return URL(string: "https://\(publication).substack.com/feed")!
-    }
-
-    /// Only video and audio posts (text posts are hidden in Plaza). In the RSS, media posts carry an enclosure.
-    public func mediaPosts(_ publication: String) async throws -> [Item] {
-        let (feed, _) = try await Feeds.fetch(Self.feedURL(publication))
-        guard let feed else { return [] }
-        return Feeds.items(feed, source: .substack).enumerated().compactMap { idx, item in
-            let e = feed.entries[idx]
-            guard let t = e.enclosureType, t.hasPrefix("audio") || t.hasPrefix("video") else { return nil }
-            return item
+    public struct Publication: Equatable, Sendable {
+        public var id: String
+        public var name: String
+        public var subdomain: String
+        public var paid: Bool
+        public init(id: String, name: String, subdomain: String, paid: Bool) {
+            self.id = id; self.name = name; self.subdomain = subdomain; self.paid = paid
         }
     }
-}
 
-/// Patreon has no patron-side API, so Plaza reads the web app's JSON inside the signed-in in-app session.
-/// That needs the app's `WKWebsiteDataStore(forIdentifier:)` for Patreon (milestone 2). This file holds the pieces
-/// that don't need a session, plus the request shape so the adapter can be finished against recorded fixtures.
-public enum Patreon {
-    /// Posts for one campaign, newest first, media only. Fields kept narrow on purpose.
-    public static func postsURL(campaignID: String, cursor: String? = nil) -> URL {
-        var c = URLComponents(string: "https://www.patreon.com/api/posts")!
-        var q: [URLQueryItem] = [
-            .init(name: "filter[campaign_id]", value: campaignID),
-            .init(name: "filter[contains_exclusive_posts]", value: "true"),
-            .init(name: "sort", value: "-published_at"),
-            .init(name: "fields[post]", value: "title,published_at,post_type,url,embed,post_file,current_user_can_view"),
-            .init(name: "json-api-version", value: "1.0"),
-        ]
-        if let cursor { q.append(.init(name: "page[cursor]", value: cursor)) }
-        c.queryItems = q
+    private let net: Net
+    public init(net: Net = .shared) { self.net = net }
+
+    /// The request Substack's own site makes, one page at a time.
+    public static func subscriptionsURL(cursor: String? = nil) -> URL {
+        var c = URLComponents(string: "https://substack.com/api/v1/subscriptions/page_v2")!
+        if let cursor { c.queryItems = [URLQueryItem(name: "cursor", value: cursor)] }
         return c.url!
     }
 
-    /// Maps one JSON:API post to an Item, or nil for text/image/poll posts. Embeds (YouTube/Vimeo links) keep the
-    /// post as the paid copy but route playback to that site's resolver.
-    public static func item(from post: JSONValue, creator: String) -> Item? {
-        guard let id = post["id"]?.string, let a = post["attributes"] else { return nil }
-        let type = a["post_type"]?.string ?? ""
-        let isMedia = ["video_external_file", "video_embed", "audio_file", "audio_embed", "podcast"].contains(type)
-            || a["post_file"]?["media_type"]?.string == "video"
-        guard isMedia else { return nil }
-        let kind: Item.Kind = type.hasPrefix("audio") || type == "podcast" ? .audio : .video
-        return Item(source: .patreon, sourceID: id, title: a["title"]?.string ?? "", creator: creator,
-                    published: (a["published_at"]?.string).flatMap { ISO8601DateFormatter().date(from: $0) },
-                    kind: kind, pageURL: a["url"]?.string.flatMap(URL.init))
+    /// Where the next page starts; nil on the last one.
+    public static func nextCursor(_ j: JSONValue) -> String? { j["nextCursor"]?.string.flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// Publications in the signed-in list. A plan counts as paid only when Substack says so; an unknown word is free.
+    public static func publications(_ j: JSONValue) -> [Publication] {
+        var paid = Set<String>(), active = Set<String>()
+        for s in j["subscriptions"]?.array ?? [] {
+            guard let id = s["publication_id"]?.string else { continue }
+            active.insert(id)
+            let state = s["membership_state"]?.string ?? ""
+            if state == "subscribed" || state == "comp" || state == "gift" { paid.insert(id) }
+        }
+        return (j["publications"]?.array ?? []).compactMap { p in
+            guard let id = p["id"]?.string, active.contains(id),
+                  let sub = p["subdomain"]?.string, isSubdomain(sub) else { return nil }
+            return Publication(id: id, name: p["name"]?.string ?? sub, subdomain: sub, paid: paid.contains(id))
+        }
     }
+
+    static func isSubdomain(_ s: String) -> Bool { s.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil }
+
+    /// The newest audio and video posts Adam can open. Text posts are hidden in Plaza.
+    public func mediaPosts(_ p: Publication) async throws -> [Item] {
+        let u = URL(string: "https://\(p.subdomain).substack.com/api/v1/archive?sort=new&limit=25")!
+        let (d, _) = try await net.get(u)
+        return Self.items(try JSONValue.parse(d), from: p)
+    }
+
+    public static func items(_ j: JSONValue, from p: Publication) -> [Item] {
+        (j["posts"]?.array ?? j.array ?? []).compactMap { post in
+            guard let id = post["id"]?.string, Int(id) != nil, let title = post["title"]?.string, !title.isEmpty else { return nil }
+            let video = post["videoUpload"]?["id"]?.string ?? post["video_upload_id"]?.string
+            guard video != nil || post["podcast_url"]?.string?.isEmpty == false else { return nil }
+            // Free plans see only what's open to everyone or to free subscribers.
+            guard p.paid || ["everyone", "only_free"].contains(post["audience"]?.string ?? "") else { return nil }
+            return Item(source: .substack, sourceID: id, title: title, creator: p.name, creatorID: p.id,
+                        published: post["post_date"]?.string.flatMap(isoDate),
+                        duration: post["podcast_duration"]?.double ?? post["videoUpload"]?["duration"]?.double,
+                        kind: video == nil ? .audio : .video,
+                        pageURL: post["canonical_url"]?.string.flatMap(URL.init),
+                        thumbnail: post["cover_image"]?.string.flatMap(URL.init))
+        }
+    }
+
+    public static func postURL(_ id: String) -> URL? {
+        Int(id) == nil ? nil : URL(string: "https://substack.com/api/v1/posts/by-id/\(id)")
+    }
+
+    /// Where one post's media is, from the by-id answer. Used at once, never stored.
+    public static func media(_ j: JSONValue) -> URL? {
+        let post = j["post"] ?? j
+        if let v = post["videoUpload"]?["id"]?.string ?? post["video_upload_id"]?.string, UUID(uuidString: v) != nil {
+            return URL(string: "https://substack.com/api/v1/video/upload/\(v)/src?type=hls")
+        }
+        guard let u = post["podcast_url"]?.string.flatMap(URL.init), u.scheme == "https" else { return nil }
+        return u
+    }
+}
+
+/// "2026-12-22T18:13:28.643Z" or without the fraction.
+func isoDate(_ s: String) -> Date? {
+    let f = ISO8601DateFormatter()
+    if let d = f.date(from: s) { return d }
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f.date(from: s)
 }

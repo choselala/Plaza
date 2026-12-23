@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="${ADONIS_REPO:-$HOME/Developer/Adonis}"
 DEST=Vendor/AdonisKit
-FILES="AppLog JSONValue Keychain Paths PoliteNet"
+FILES="AppLog JSONValue Keychain Paths PoliteNet SettingsKit"
 # Everything here becomes public. Stop at personal details; reword them in the package.
 PRIVATE='/Users/|/Volumes/|Adam|\b[Mm][145]\b|\b(10|192\.168|172)\.[0-9]+\.[0-9]+|@[a-z]+\.(com|ca)|ghp_|sk-[A-Za-z0-9]'
 

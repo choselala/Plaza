@@ -1,0 +1,163 @@
+import AppKit
+import PlazaCore
+import SwiftUI
+import WebKit
+
+/// Vimeo videos play in Vimeo's own embedded player, filling Plaza's window: Vimeo refuses stream lookups from
+/// anything else (found 2026-12-23), and the embed is its supported way. The player's messages report the position, so
+/// Resume works. Its speed button is the uploader's
+/// choice and can't be hidden from here (`speed=0` is ignored). A copy-protected video may not start; then a button
+/// offers Vimeo's page.
+struct VimeoPlayerScreen: View {
+    @Environment(AppModel.self) private var app
+    let item: Item
+    @State private var vm = VimeoPlayerModel()
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let page = Vimeo.embedURL(item.sourceID, startAt: vm.startAt), let start = vm.started {
+                VimeoWebView(page: page, model: vm).id(start).opacity(vm.problem == nil ? 1 : 0)
+            }
+            if let why = vm.problem {
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(Theme.accent)
+                    Text(why).font(Theme.body(14)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 520)
+                    PillButton(title: "Open on Vimeo", symbol: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
+                }
+            } else if !vm.ready {
+                ProgressView().controlSize(.large).tint(Theme.accent)
+            }
+            VStack {
+                HStack(spacing: 14) {
+                    RoundIcon(symbol: "chevron.left", size: 44) { app.playing = nil }.help("Back")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(Theme.display(14)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text("\(item.creator) · Vimeo").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    Spacer()
+                    if vm.slow && vm.position == 0 && vm.problem == nil {
+                        PillButton(title: "Not starting? Open on Vimeo", symbol: "arrow.up.right.square") {
+                            if let u = item.pageURL { NSWorkspace.shared.open(u) }
+                        }
+                        .background(Theme.bg.opacity(0.85), in: Capsule())
+                    }
+                }
+                Spacer()
+            }
+            .padding(24)
+        }
+        .onAppear {
+            vm.startAt = app.resumePoint(item)
+            vm.started = Date()
+            if Vimeo.embedURL(item.sourceID) == nil { vm.problem = Vimeo.Problem.gone.localizedDescription }
+        }
+        .task { try? await Task.sleep(for: .seconds(15)); if !Task.isCancelled { vm.slow = true } }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                save()
+            }
+        }
+        .onDisappear { save() }
+        .onExitCommand { app.playing = nil }
+    }
+
+    private func save() { if vm.position > 0 { app.record(item, position: vm.position, duration: vm.duration) } }
+}
+
+@MainActor @Observable
+final class VimeoPlayerModel {
+    var startAt: Double?
+    var started: Date?
+    var ready = false
+    var slow = false
+    var position: Double = 0
+    var duration: Double = 0
+    var problem: String?
+
+    /// One message from Vimeo's player, already checked to come from player.vimeo.com.
+    func receive(_ m: [String: Any]) {
+        let data = m["data"] as? [String: Any] ?? [:]
+        switch m["event"] as? String {
+        case "ready": ready = true
+        case "timeupdate":
+            ready = true
+            position = data["seconds"] as? Double ?? position
+            duration = data["duration"] as? Double ?? duration
+        case "error":
+            // Refused autoplay and the like can also arrive here; only errors that stop the player from loading count.
+            guard data["method"] as? String == "ready" else { return }
+            problem = (data["name"] as? String == "NotFoundError" ? Vimeo.Problem.gone : .embedOff).localizedDescription
+        default: break
+        }
+    }
+}
+
+private struct VimeoWebView: NSViewRepresentable {
+    let page: URL
+    let model: VimeoPlayerModel
+
+    /// Vimeo's own store, separate from every other site's (audit section 2).
+    private static let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "6B0B6B0E-3C1D-4E55-9C0A-56494D454F01")!)
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = Self.store
+        c.mediaTypesRequiringUserActionForPlayback = []
+        c.preferences.isElementFullscreenEnabled = true
+        c.userContentController.add(context.coordinator, name: "vimeo")
+        let v = WKWebView(frame: .zero, configuration: c)
+        v.uiDelegate = context.coordinator
+        v.underPageBackgroundColor = .black
+        v.loadHTMLString(Self.html(page), baseURL: URL(string: "https://plaza.invalid/"))
+        return v
+    }
+    func updateNSView(_ v: WKWebView, context: Context) {}
+
+    static func dismantleNSView(_ v: WKWebView, coordinator: Coordinator) {
+        v.configuration.userContentController.removeAllScriptMessageHandlers()
+        v.loadHTMLString("", baseURL: nil)          // stops the sound at once
+    }
+
+    /// Plaza's own page around Vimeo's frame. Only messages from Vimeo's player are passed on.
+    private static func html(_ page: URL) -> String {
+        let src = page.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
+        return """
+        <!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%}</style>
+        <script>
+        const vimeo = "https://player.vimeo.com";
+        let heard = false;
+        addEventListener("message", e => {
+          const f = document.querySelector("iframe");
+          if (e.origin !== vimeo || !f || e.source !== f.contentWindow) return;
+          let m = e.data; if (typeof m === "string") { try { m = JSON.parse(m) } catch { return } }
+          if (!m || !m.event) return;
+          const send = (method, value) => f.contentWindow.postMessage({method, value}, vimeo);
+          if (m.event === "ready") for (const v of ["play", "timeupdate", "error"]) send("addEventListener", v);
+          // Vimeo starts autoplay muted. Turn the sound on once, then leave its mute button alone.
+          if (m.event === "play" && !heard) { heard = true; send("setMuted", false); }
+          webkit.messageHandlers.vimeo.postMessage({event: m.event, data: m.data || {}});
+        });
+        </script>
+        <iframe src="\(src)" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+        """
+    }
+
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKUIDelegate {
+        let model: VimeoPlayerModel
+        init(_ m: VimeoPlayerModel) { model = m }
+        func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let m = message.body as? [String: Any] { model.receive(m) }
+        }
+        /// Links in the player (the Vimeo logo, the creator) open in the browser.
+        func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let u = a.request.url, u.scheme == "https" { NSWorkspace.shared.open(u) }
+            return nil
+        }
+    }
+}
