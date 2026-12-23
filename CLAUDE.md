@@ -80,6 +80,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23: shared code is v0.3.1** (log writer fix). `AppLog` used `FileHandle.write(_:)`, which raises an exception Swift can't catch when iCloud refuses the write (it crashed Release Feed twice). Now `write(contentsOf:)`. 15 tests pass.
 - **2026-12-23 (m4): AdonisKit phase K3 (v0.3.0).** Plaza's own `JSONValue`,
   `AppLog`, `Keychain` and web client are replaced by the shared ones (`Vendor/AdonisKit`); behaviour is meant to be the
   same. `build.sh` now stamps `CFBundleVersion` from
