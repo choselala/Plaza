@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// Installs yt-dlp + Deno under ~/Library/Application Support/Plaza/engine/<yt-dlp version>/, flips the `current`

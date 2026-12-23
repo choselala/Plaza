@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// Vimeo: official API with a personal access token (Session 0, step 4) for lists; playback through the
@@ -12,7 +13,7 @@ public struct Vimeo: Sendable {
     public init() {}
 
     private func get(_ path: String, _ q: [String: String] = [:]) async throws -> JSONValue {
-        guard let token = Keychain.get(.vimeoToken) else { throw Problem.noToken }
+        guard let token = Secrets.get(.vimeoToken) else { throw Problem.noToken }
         var c = URLComponents(url: api.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !q.isEmpty { c.queryItems = q.map { URLQueryItem(name: $0.key, value: $0.value) } }
         var r = URLRequest(url: c.url!)

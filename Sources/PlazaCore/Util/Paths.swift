@@ -1,12 +1,12 @@
+import AdonisKit
 import Foundation
 
 public enum Paths {
     public static let bundleID = "com.adamwilcox.plaza"
 
-    /// ~/Library/Application Support/Plaza
+    /// ~/Library/Application Support/Plaza, created on demand
     public static var support: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Plaza", isDirectory: true)
+        AppPaths(appName: "Plaza").support
     }
     public static var engineRoot: URL { support.appendingPathComponent("engine", isDirectory: true) }
     public static var currentEngine: URL { engineRoot.appendingPathComponent("current", isDirectory: true) }

@@ -1,0 +1,3 @@
+Copied from the private AdonisKit package by tools/sync-adoniskit.sh. Do not edit these files here.
+version: v0.2.0-1-g099e727
+commit: 099e727163d8a8e9dfa1d6b8cbd709b19e866558

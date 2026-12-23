@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 import Network
 import AppKit
@@ -63,7 +64,7 @@ public actor YouTubeAPI {
             "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier,
         ])
         guard let refresh = tok["refresh_token"]?.string else { throw Problem.consentFailed("no refresh token") }
-        Keychain.set(refresh, for: .googleRefresh)
+        Secrets.set(refresh, for: .googleRefresh)
         accessToken = tok["access_token"]?.string
         accessExpiry = Date().addingTimeInterval((tok["expires_in"]?.double ?? 3600) - 60)
         log("Connected. Refresh token saved in Keychain (this Mac only).")
@@ -81,7 +82,7 @@ public actor YouTubeAPI {
 
     private func token() async throws -> String {
         if let t = accessToken, accessExpiry > Date() { return t }
-        guard let refresh = Keychain.get(.googleRefresh) else { throw Problem.noRefreshToken }
+        guard let refresh = Secrets.get(.googleRefresh) else { throw Problem.noRefreshToken }
         let client = try Self.loadClient()
         let tok = try await tokenRequest(["refresh_token": refresh, "client_id": client.id,
                                           "client_secret": client.secret, "grant_type": "refresh_token"])

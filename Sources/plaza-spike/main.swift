@@ -88,7 +88,7 @@ func run() async -> Int32 {
 
         case ("youtube", "api"):
             let api = YouTubeAPI()
-            if Keychain.get(.googleRefresh) == nil { try await api.connect(log: { say($0) }) }
+            if Secrets.get(.googleRefresh) == nil { try await api.connect(log: { say($0) }) }
             let subs = try await api.subscriptions()
             pass("Subscriptions: \(subs.count) channels (e.g. \(subs.prefix(5).map(\.title).joined(separator: ", ")))")
             let pls = try await api.myPlaylists()
@@ -135,7 +135,7 @@ func run() async -> Int32 {
             }
 
         case ("feeds", "list"):
-            guard let url = (rest.first ?? Keychain.get(.supercastFeed)).flatMap(URL.init(string:)) else {
+            guard let url = (rest.first ?? Secrets.get(.supercastFeed)).flatMap(URL.init(string:)) else {
                 fail("no feed URL (Session 0, step 5) — or pass one"); return 1
             }
             let (feed, _) = try await Feeds.fetch(url)

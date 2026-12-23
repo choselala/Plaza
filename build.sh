@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Plaza.app into ./build (same shape as Crate's build.sh).
 #   Local:  ./build.sh  (or double-click build.command) — quits the running copy, rebuilds, reopens.
-#   Release (m1 only, see docs/DECISIONS.md #6):  CI=true PLAZA_BUILD=<n> ./build.sh
+#   Release (m1 only, see docs/DECISIONS.md #6):  CI=true ./build.sh  (needs the full git history)
 set -euo pipefail
 # Sign with this Mac's Apple Development identity so Keychain items and Full Disk Access survive rebuilds
 # (ad-hoc signatures change with every build). Falls back to ad-hoc when there's no such identity.
@@ -34,9 +34,14 @@ if ls Support/Fonts/*.ttf >/dev/null 2>&1; then mkdir -p "$APP/Contents/Resource
 # Rules ship inside the app so a fresh install works offline.
 mkdir -p "$APP/Contents/Resources/rules"; cp rules/*.json "$APP/Contents/Resources/rules/"
 
-BUILD="${PLAZA_BUILD:-0}"
+# Build number = commit count, never typed in. A shallow clone would count too few, so a release refuses one.
+# A release's tag ends in this number (v0.1.<n>): the updater compares it with CFBundleVersion.
+if [ "${CI:-}" = "true" ] && [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
+  echo "✗ Release builds need the full git history (git fetch --unshallow)."; exit 1
+fi
+BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 BASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
-if [ "$BUILD" != "0" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; fi
+if [ "${CI:-}" = "true" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 echo "→ version $VERSION (build $BUILD)"

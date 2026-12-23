@@ -1,18 +1,20 @@
 import Foundation
 
-/// Loosely typed JSON for undocumented endpoints (Patreon, Substack, yt-dlp -J), so a renamed field degrades
-/// to nil instead of failing the whole decode.
-public enum JSONValue: Codable, Equatable, Sendable {
+/// Loosely typed JSON for undocumented endpoints, so a renamed or odd field degrades to nil (or `.null`) instead of
+/// failing the whole decode.
+public enum JSONValue: Codable, Hashable, Sendable {
     case string(String), number(Double), bool(Bool), object([String: JSONValue]), array([JSONValue]), null
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if c.decodeNil() { self = .null }
-        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
-        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        // Strings first: they are the most common, and every wrong guess costs a thrown error.
         else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
         else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
-        else { self = .object(try c.decode([String: JSONValue].self)) }
+        else if let o = try? c.decode([String: JSONValue].self) { self = .object(o) }
+        else { self = .null }   // e.g. 1e400, which no Double holds
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -41,10 +43,20 @@ public enum JSONValue: Codable, Equatable, Sendable {
         return nil
     }
 
+    /// All string values, flattening arrays (archive.org returns a field as a string, a number or a list).
+    public var strings: [String] {
+        switch self {
+        case .array(let a): return a.flatMap(\.strings)
+        case .bool(let b): return [b ? "true" : "false"]
+        default: return string.map { [$0] } ?? []
+        }
+    }
+
+    /// A single string or number. Nil for a list: use `strings.first` when a field can be either.
     public var string: String? {
         switch self {
         case .string(let s): return s
-        case .number(let n): return n == n.rounded() ? String(Int(n)) : String(n)
+        case .number(let n): return n == n.rounded() ? (Int64(exactly: n).map(String.init) ?? String(n)) : String(n)
         default: return nil
         }
     }
@@ -55,7 +67,18 @@ public enum JSONValue: Codable, Equatable, Sendable {
         default: return nil
         }
     }
-    public var int: Int? { double.map { Int($0) } }
+    /// Truncates. Trims text and takes the first item of a list. Nil for a number too large for Int (`Int(1e300)`
+    /// would crash).
+    public var int: Int? {
+        switch self {
+        case .string(let s):
+            let t = s.trimmingCharacters(in: .whitespaces)
+            return Int(t) ?? JSONValue.whole(Double(t))
+        case .array(let a): return a.first?.int
+        default: return JSONValue.whole(double)
+        }
+    }
+    private static func whole(_ n: Double?) -> Int? { n.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
     public var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
     public var array: [JSONValue]? { if case .array(let a) = self { return a }; return nil }
     public var object: [String: JSONValue]? { if case .object(let o) = self { return o }; return nil }

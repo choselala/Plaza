@@ -10,8 +10,12 @@ let package = Package(
         .executable(name: "plaza-spike", targets: ["plaza-spike"]),
     ],
     targets: [
+        // Shared with the owner's other apps. A copy, because CI can't fetch the private package:
+        // see tools/sync-adoniskit.sh. Never edit it here.
+        .target(name: "AdonisKit", path: "Vendor/AdonisKit", exclude: ["SOURCE.txt"]),
         .target(
             name: "PlazaCore",
+            dependencies: ["AdonisKit"],
             linkerSettings: [
                 .linkedFramework("NaturalLanguage"),
                 .linkedFramework("Security"),
@@ -20,7 +24,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Plaza",
-            dependencies: ["PlazaCore"],
+            dependencies: ["AdonisKit", "PlazaCore"],
             linkerSettings: [
                 .linkedFramework("AVKit"),
                 .linkedFramework("AppKit"),
@@ -37,7 +41,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PlazaCoreTests",
-            dependencies: ["PlazaCore"],
+            dependencies: ["AdonisKit", "PlazaCore"],
             resources: [.copy("Fixtures")]
         ),
     ],

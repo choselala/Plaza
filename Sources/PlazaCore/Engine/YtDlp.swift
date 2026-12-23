@@ -1,3 +1,4 @@
+import AdonisKit
 import Foundation
 
 /// yt-dlp is Plaza's YouTube engine (and only a fallback elsewhere). Every call: approved binary, Deno for the

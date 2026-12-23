@@ -16,7 +16,7 @@ struct LibrarySnapshot: Codable {
 
 enum LiveLibrary {
     static var cacheURL: URL { Paths.support.appendingPathComponent("library.json") }
-    static var isConnected: Bool { Keychain.get(.googleRefresh) != nil }
+    static var isConnected: Bool { Secrets.get(.googleRefresh) != nil }
 
     static func loadCache() -> LibrarySnapshot? {
         guard let d = try? Data(contentsOf: cacheURL) else { return nil }

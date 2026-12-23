@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AdonisKit
 import PlazaCore
 
 @main

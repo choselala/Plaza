@@ -1,8 +1,10 @@
+import AdonisKit
 import Foundation
 
-/// Every HTTP request Plaza makes (except stream bytes, which AVPlayer/libmpv fetch) goes through here:
-/// honest User-Agent, per-host pacing, back-off on 429/503, and challenge detection that never retries a bot check.
-public actor Net {
+/// Every HTTP request Plaza makes (except stream bytes, which AVPlayer/libmpv fetch) goes through here: AdonisKit's
+/// `PoliteNet` with Plaza's name and rates. `.signedIn` means each request is sent once, cookies are only ever added
+/// explicitly per call, and an HTML page where data was expected is a check for Adam (or a sign-out), never retried.
+public struct Net: Sendable {
     public static let shared = Net()
     public static let userAgent = "Plaza/0.1 (personal macOS app; +https://github.com/choselala/Plaza)"
 
@@ -22,92 +24,50 @@ public actor Net {
             case .paused(let h, let until): return "\(h) paused until \(until.formatted(date: .omitted, time: .shortened))"
             }
         }
+
+        init(_ e: PoliteNet.NetError) {
+            switch e {
+            case .http(let c, let h): self = .http(c, host: h)
+            case .slowDown(let h, let after, _): self = .rateLimited(host: h, retryAfter: after)
+            case .botCheck(let h, _): self = .challenge(host: h)
+            case .signedOut(let h, _): self = .signedOut(host: h)
+            case .paused(let h, let secs, _): self = .paused(host: h, until: Date().addingTimeInterval(TimeInterval(secs)))
+            }
+        }
     }
 
-    /// Minimum seconds between two requests to the same host. Conservative on purpose (one viewer).
-    public static let rates: [String: TimeInterval] = [
-        "www.googleapis.com": 0.2,
-        "youtube.googleapis.com": 0.2,
-        "sponsor.ajay.app": 0.3,
-        "api.vimeo.com": 1.0,
-        "www.patreon.com": 2.0,
-        "substack.com": 1.0,
-        "www.youtube.com": 2.0,
-        "api.github.com": 1.0,
+    /// Requests per second to one host; 1 for any other. Conservative on purpose (one viewer).
+    public static let rates: [String: Double] = [
+        "www.googleapis.com": 5,
+        "youtube.googleapis.com": 5,
+        "sponsor.ajay.app": 3,
+        "api.vimeo.com": 1,
+        "www.patreon.com": 0.5,
+        "substack.com": 1,
+        "www.youtube.com": 0.5,
+        "api.github.com": 1,
     ]
 
-    private var last: [String: Date] = [:]
-    private var pausedUntil: [String: Date] = [:]
-    private let session: URLSession
+    private let client: PoliteNet
 
-    public init(session: URLSession? = nil) {
-        if let session { self.session = session } else {
-            let c = URLSessionConfiguration.default
-            c.httpAdditionalHeaders = ["User-Agent": Net.userAgent]
-            c.timeoutIntervalForRequest = 30
-            c.httpCookieStorage = nil          // cookies are added explicitly per call, never shared
-            c.httpShouldSetCookies = false
-            self.session = URLSession(configuration: c)
-        }
+    public init(configuration: URLSessionConfiguration = .default) {
+        client = PoliteNet(appName: "Plaza", userAgent: Self.userAgent, rates: Self.rates, cacheDir: nil,
+                           behavior: .signedIn, configuration: configuration)
     }
 
-    /// `expectJSON`: an HTML body is treated as a challenge or login wall, not as data.
+    /// `expectJSON`: an HTML body is treated as a challenge or login wall, not as data. A 304 is returned, not thrown.
     public func data(_ request: URLRequest, expectJSON: Bool = true) async throws -> (Data, HTTPURLResponse) {
-        let host = request.url?.host ?? "?"
-        if let until = pausedUntil[host], until > Date() { throw Failure.paused(host: host, until: until) }
-        let gap = Self.rates[host] ?? 1.0
-        if let prev = last[host] {
-            let wait = gap - Date().timeIntervalSince(prev)
-            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
-        }
-        last[host] = Date()
-
-        var req = request
-        if req.value(forHTTPHeaderField: "User-Agent") == nil { req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent") }
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse else { throw Failure.http(0, host: host) }
-
-        switch http.statusCode {
-        case 200..<300, 304:
-            if expectJSON, Self.looksLikeHTML(data, http) {
-                if Self.looksLikeLogin(http.url) { throw Failure.signedOut(host: host) }
-                pausedUntil[host] = Date().addingTimeInterval(30 * 60)
-                throw Failure.challenge(host: host)
-            }
-            return (data, http)
-        case 401:
-            throw Failure.signedOut(host: host)
-        case 429, 503:
-            let ra = (http.value(forHTTPHeaderField: "Retry-After")).flatMap(TimeInterval.init)
-            pausedUntil[host] = Date().addingTimeInterval(min(ra ?? 300, 3600))
-            throw Failure.rateLimited(host: host, retryAfter: ra)
-        case 403 where expectJSON && Self.looksLikeHTML(data, http):
-            pausedUntil[host] = Date().addingTimeInterval(30 * 60)
-            throw Failure.challenge(host: host)
-        default:
-            throw Failure.http(http.statusCode, host: host)
-        }
+        do { return try await client.response(request, expectJSON: expectJSON) }
+        catch let e as PoliteNet.NetError { throw Failure(e) }
     }
 
     public func json(_ request: URLRequest) async throws -> JSONValue {
-        let (d, _) = try await data(request, expectJSON: true)
-        return try JSONValue.parse(d)
+        try JSONValue.parse(try await data(request).0)
     }
 
     public func get(_ url: URL, headers: [String: String] = [:], expectJSON: Bool = true) async throws -> (Data, HTTPURLResponse) {
         var r = URLRequest(url: url)
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         return try await data(r, expectJSON: expectJSON)
-    }
-
-    static func looksLikeHTML(_ data: Data, _ http: HTTPURLResponse) -> Bool {
-        if let ct = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(), ct.contains("text/html") { return true }
-        let head = String(decoding: data.prefix(256), as: UTF8.self).lowercased()
-        return head.contains("<!doctype html") || head.contains("<html")
-    }
-
-    static func looksLikeLogin(_ url: URL?) -> Bool {
-        let p = (url?.absoluteString ?? "").lowercased()
-        return p.contains("/login") || p.contains("signin") || p.contains("accounts.google.com")
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import AppKit
+import AdonisKit
 import PlazaCore
 
 /// One-click updates from GitHub Releases, like Chrome or ChatGPT:

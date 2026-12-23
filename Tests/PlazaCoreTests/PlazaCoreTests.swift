@@ -1,3 +1,4 @@
+import AdonisKit
 import XCTest
 @testable import PlazaCore
 
@@ -111,4 +112,44 @@ final class PlazaCoreTests: XCTestCase {
         let m = try EngineManifest.load(u)
         XCTAssertNil(m.ytdlp.sha256, "the repo placeholder must never carry an unverified hash")
     }
+
+    /// What the adapters and the screen see for each refusal, over the shared client.
+    func testNetFailuresKeepTheirMeaning() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NetStub.self]
+        let net = Net(configuration: config)
+        func failure(_ host: String, _ path: String) async -> Net.Failure? {
+            do { _ = try await net.get(URL(string: "https://\(host)/\(path)")!); return nil } catch { return error as? Net.Failure }
+        }
+        // A sign-out doesn't pause the site; a check does.
+        var got = await failure("a.invalid", "401")
+        XCTAssertEqual(got, .signedOut(host: "a.invalid"))
+        got = await failure("a.invalid", "page")
+        XCTAssertEqual(got, .challenge(host: "a.invalid"))
+        got = await failure("a.invalid", "200")
+        guard case .paused(host: "a.invalid", _)? = got else { return XCTFail("should be paused") }
+        got = await failure("b.invalid", "429")
+        XCTAssertEqual(got, .rateLimited(host: "b.invalid", retryAfter: 60))
+        got = await failure("c.invalid", "400")
+        XCTAssertEqual(got, .http(400, host: "c.invalid"))
+        XCTAssertEqual(got?.errorDescription, "c.invalid answered 400")
+        // Feeds: a page is just data, and "not modified" is an answer.
+        let (_, r) = try await net.get(URL(string: "https://d.invalid/304")!, expectJSON: false)
+        XCTAssertEqual(r.statusCode, 304)
+    }
+}
+
+/// Answers with the status named by the path; `/page` is an HTML page.
+private final class NetStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let name = request.url!.lastPathComponent
+        let headers = ["Content-Type": name == "page" ? "text/html" : "application/json", "Retry-After": "60"]
+        let r = HTTPURLResponse(url: request.url!, statusCode: Int(name) ?? 200, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((name == "page" ? "<html></html>" : "{}").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }
