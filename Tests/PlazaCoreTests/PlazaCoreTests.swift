@@ -213,6 +213,40 @@ final class MemberTests: XCTestCase {
         XCTAssertEqual(try media(#"{"embed":{"url":"https://notyoutube.com/watch?v=aqz-KE-bpKQ"}}"#), .none)
     }
 
+    func testKanopyLists() throws {
+        let cards = try j("""
+        {"list":[{"domainId":7,"subdomain":"old","status":"expired","isDefault":true},{"domainId":8,"subdomain":"other","status":"active"},
+        {"domainId":9,"subdomain":"banq","status":"active","isDefault":true,"ticketsAvailable":12,"maxTicketsPerMonth":15}]}
+        """)
+        let card = try XCTUnwrap(Kanopy.membership(cards))
+        XCTAssertEqual(card, Kanopy.Membership(domainID: "9", library: "banq", tickets: 12, monthly: 15))
+        XCTAssertNil(Kanopy.membership(try j(#"{"list":[{"domainId":9,"subdomain":"../x","status":"active"}]}"#)))
+        XCTAssertNil(Kanopy.membership(try j(#"{"list":[]}"#)))
+        // History wraps a film once, My List twice; a series' episodes aren't listed on their own.
+        let list = try j("""
+        {"list":[{"type":"video","video":{"videoId":101,"title":"Film","productionYear":1962,"durationSeconds":5400,"images":{"landscapes":{"medium":"https://img.test/a.jpg"}}}},
+        {"itemId":5,"video":{"type":"playlist","playlist":{"videoId":102,"title":"Series","playlistItems":[{"videoId":103,"title":"Episode"}]}}},
+        {"type":"video","video":{"videoId":101,"title":"Again"}},{"type":"video","video":{"videoId":"1/../2","title":"Bad"}},{"type":"new"}]}
+        """)
+        let items = Kanopy.items(list, library: "banq")
+        XCTAssertEqual(items.map(\.id), ["kanopy:101", "kanopy:102"])
+        XCTAssertEqual(items.map(\.creator), ["1962", "Series"])
+        XCTAssertEqual(items[0].duration, 5400)
+        XCTAssertEqual(items[0].thumbnail?.host, "img.test")
+        XCTAssertEqual(Kanopy.watchURL(items[0])?.absoluteString, "https://www.kanopy.com/en/banq/watch/video/101")
+        XCTAssertFalse(Kanopy.hasMore(list, page: 0))
+        XCTAssertNil(Kanopy.watchlistItemsURL("a/b", card, page: 0))
+        XCTAssertEqual(Kanopy.watchlistID(try j(#"{"watchlistId":44}"#)), "44")
+    }
+
+    /// Only a plain "time left" skips the ticket question.
+    func testKanopyAccess() throws {
+        XCTAssertTrue(Kanopy.hasAccess(try j(#"{"videoId":101,"domainId":9,"expiresIn":3600}"#)))
+        for no in [#"{"videoId":101,"domainId":9}"#, #"{"expiresIn":0}"#, #"{"expiresIn":null}"#, #"{"expiresAt":1798000000}"#, "[]"] {
+            XCTAssertFalse(Kanopy.hasAccess(try j(no)), no)
+        }
+    }
+
     func testPBSLists() throws {
         let show = #"{"slug":"nova","title":"NOVA","resource_type":"show"}"#
         let list = try j("""

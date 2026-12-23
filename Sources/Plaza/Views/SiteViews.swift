@@ -95,8 +95,8 @@ struct SignInSheet: View {
     private func check(quiet: Bool) async {
         guard !checking else { return }
         checking = true; defer { checking = false }
-        // pbs.org finishes its own sign-in a moment after its page has loaded.
-        for again in (0..<(session.source == .pbs && quiet ? 3 : 1)).reversed() {
+        // PBS and Kanopy finish their own sign-in a moment after its page has loaded.
+        for again in (0..<(session.source.usesSitePlayer && quiet ? 3 : 1)).reversed() {
             guard let why = await confirm() else { return dismiss() }
             if !quiet { note = why }
             if again > 0 { try? await Task.sleep(for: .seconds(2)) }
@@ -110,6 +110,7 @@ struct SignInSheet: View {
         case .pbs: return u.host == "www.pbs.org" && !onForm
         case .patreon: return u.host == "www.patreon.com" && !onForm
         case .substack: return (u.host == "substack.com" || u.host?.hasSuffix(".substack.com") == true) && !onForm
+        case .kanopy: return u.host == "www.kanopy.com" && !onForm
         default: return false
         }
     }
@@ -118,6 +119,7 @@ struct SignInSheet: View {
         let passwords = "Saved password: right-click the field → AutoFill → Passwords."
         switch s {
         case .substack: return "Type the 6-digit code from Substack's email. Don't click the link in it."
+        case .kanopy: return "Use your Kanopy email and password, not Google or Apple. \(passwords)"
         case .pbs: return "Use your PBS email and password, not Google. \(passwords)"
         default: return "Use your email and password, not Google. \(passwords)"
         }
@@ -132,33 +134,30 @@ struct SiteScreen: View {
     @State private var rules: WKContentRuleList?
     @State private var ready = false
 
-    /// Kanopy opens on its sign-in page until its own home has been reached from there (`arrived`).
     private var first: URL {
-        if session.source == .pbs { return URL(string: "https://www.pbs.org/my-list/shows/")! }
-        return session.isConnected ? URL(string: "https://www.kanopy.com/en/banq/frontpage")! : session.signInURL
+        URL(string: session.source == .pbs ? "https://www.pbs.org/my-list/shows/" : "https://www.kanopy.com/en/banq/frontpage")!
     }
-    /// Only the address is read. The sign-in page, or BAnQ's welcome page, means Kanopy has ended the session.
-    private func arrived(_ u: URL) {
-        address = u
-        guard session.source == .kanopy, u.host == "www.kanopy.com" else { return }
-        if u.path.hasSuffix("/login") || u.path.hasSuffix("/banq") { session.isConnected = false } else if u.path.hasSuffix("/frontpage") { session.isConnected = true }
+    /// A film just added to My List on Kanopy's site should be on Home too.
+    private func leave() {
+        app.site = nil; app.sitePage = nil
+        if session.source == .kanopy { Task { await app.refreshMember(.kanopy, olderThan: 60) } }
     }
     private var hint: String {
         session.source == .pbs ? "Passport plays only on a U.S. or Canada connection"
-            : "Sign in with email and password, not Google · playing a film uses your library's tickets"
+            : "Playing a film here uses your library's tickets"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                RoundIcon(symbol: "chevron.left", size: 36) { app.site = nil; app.sitePage = nil }.help("Back to Plaza")
+                RoundIcon(symbol: "chevron.left", size: 36) { leave() }.help("Back to Plaza")
                 Text(session.source.displayName).font(Theme.display(14)).foregroundStyle(Theme.text)
                 Text(address?.host ?? "").font(Theme.body(12)).foregroundStyle(Theme.muted)
                 Spacer()
                 Text(hint).font(Theme.body(12)).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 28).padding(.top, 14).frame(height: 68)
-            if ready { SiteWebView(session: session, url: app.sitePage ?? first, rules: rules) { u, _ in arrived(u) } } else { Spacer() }
+            if ready { SiteWebView(session: session, url: app.sitePage ?? first, rules: rules) { u, _ in address = u } } else { Spacer() }
         }
         .task { if session.source == .pbs { rules = await PBSBlocker.rules() }; ready = true }
     }

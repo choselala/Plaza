@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import PlazaCore
 
-/// Patreon, Substack, PBS and Podcasts lists, one small cache file each. Titles and page links only: never a stream, a
+/// Patreon, Substack, PBS, Podcasts and Kanopy lists, one small cache file each. Titles and page links only: never a stream, a
 /// cookie or a feed address.
 struct MemberSnapshot: Codable {
     var fetched: Date
@@ -12,7 +12,7 @@ struct MemberSnapshot: Codable {
 }
 
 enum MemberLibrary {
-    static let sources: [Source] = [.patreon, .substack, .pbs, .podcasts]
+    static let sources: [Source] = [.patreon, .substack, .pbs, .podcasts, .kanopy]
 
     private static func cacheURL(_ s: Source) -> URL { Paths.support.appendingPathComponent("\(s.rawValue).json") }
 
@@ -41,8 +41,23 @@ enum MemberLibrary {
         case .patreon: return Patreon.userName(try await SiteSession.patreon.json(Patreon.membershipsURL)) ?? ""
         case .substack: _ = try await SiteSession.substack.json(Substack.subscriptionsURL()); return ""
         case .pbs: _ = try await SiteSession.pbs.json(PBS.videoLists[0]); return ""
+        case .kanopy: _ = try await kanopyCard(); return ""
         default: return ""
         }
+    }
+
+    /// His library card at Kanopy, with the tickets left on it.
+    @MainActor static func kanopyCard() async throws -> Kanopy.Membership {
+        guard let m = Kanopy.membership(try await SiteSession.kanopy.json(Kanopy.membershipsURL)) else {
+            throw Unplayable(errorDescription: "Kanopy shows no active library card")
+        }
+        return m
+    }
+
+    /// Whether this film is still open from an earlier play, so watching on costs nothing. False when Kanopy doesn't say.
+    @MainActor static func kanopyStillOpen(_ item: Item, _ m: Kanopy.Membership) async -> Bool {
+        guard let u = Kanopy.accessURL(item.sourceID, m), let j = try? await SiteSession.kanopy.json(u) else { return false }
+        return Kanopy.hasAccess(j)
     }
 
     /// `old` fills in for a creator that fails this time.
@@ -94,6 +109,18 @@ enum MemberLibrary {
             }
             first = mine.map(\.id).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }     // often in both lists
             items = mine + items
+        case .kanopy:
+            let card = try await kanopyCard(), site = SiteSession.kanopy
+            var all = Kanopy.items(try await site.json(Kanopy.historyURL(card)), library: card.library)     // Continue Watching first
+            if let list = Kanopy.watchlistID(try await site.json(Kanopy.watchlistURL(card))) {
+                for page in 0... {
+                    guard let u = Kanopy.watchlistItemsURL(list, card, page: page) else { break }
+                    let j = try await site.json(u)
+                    all += Kanopy.items(j, library: card.library).filter { new in !all.contains { $0.id == new.id } }
+                    if !Kanopy.hasMore(j, page: page) { break }
+                }
+            }
+            return MemberSnapshot(fetched: Date(), items: all, creators: 2)
         case .podcasts:
             let l = try await Task.detached { try ApplePodcasts.library() }.value
             return MemberSnapshot(fetched: Date(), items: l.items, creators: l.shows)       // already in order

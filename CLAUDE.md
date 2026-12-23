@@ -36,7 +36,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
     symlink, keep 3), `YtDlp` (resolve, flat playlists, Safari cookie import), `Signatures` (`rules/signatures.json`
     → repair ladder step).
   - `Adapters/` — `SponsorBlock` (hash-prefix route), `YouTubeAPI` (Data API v3, OAuth loopback + PKCE for the spike),
-    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` and `Patreon` (what their
+    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack`, `Patreon` and `Kanopy` (what their
     JSON means; the app's `SiteSession` fetches it), `ApplePodcasts` (the followed shows, from the Podcasts app's library), `PBS` (its lists; no streams).
   - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
   - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
@@ -82,6 +82,11 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.5.0. Kanopy like the other sources.** Settings → Accounts → Kanopy has Sign In…, Test and Sign Out; Continue Watching and My List are
+  cards on Home (every 6 hours, ⌘R, or after a film). `Adapters/Kanopy.swift` reads the answers of `www.kanopy.com/kapi`; `SiteSession.kanopyAsk` sends the
+  token from the site's own cookie inside the hidden page, so Swift never sees it. `X-Version` (`Kanopy.siteVersion`) is required: if every
+  request starts failing, look there first. `Views/KanopyPlayerView.swift` asks before a play that may use tickets, then opens Kanopy's watch page (video.js in
+  the main page, FairPlay) and hides all but the picture; it stops at the end so no next episode starts. 33 tests.
 - **2026-12-23 (m4): 0.4.0. No black bars, PBS framing fixed, Kanopy.** `WindowFit` gives the window the shape in `AppModel.videoShape`, which each
   player reports as `Playback.aspect`; the arithmetic is `FitFrame` in PlazaCore. PBS sat 60 pt too low (110 × 72 pt off in full screen) because its page
   sets `translate`, which moves `position: fixed`: if it drifts again, measure `iframe[name="player"]` and look for a style like that on its parents.
