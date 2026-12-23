@@ -38,6 +38,14 @@ final class AppModel {
     var quebecShown: Bool = UserDefaults.standard.object(forKey: "quebecShown") as? Bool ?? true {
         didSet { UserDefaults.standard.set(quebecShown, forKey: "quebecShown") }
     }
+    /// One volume for every source, 0–1 on the fader. Remembered; mute isn't, so Plaza never opens silent by surprise.
+    var volume: Double = UserDefaults.standard.object(forKey: "volume") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(volume, forKey: "volume") }
+    }
+    var muted = false
+    /// What the players get. Squared, because ears hear loudness that way: half the fader sounds like half.
+    var gain: Double { muted ? 0 : volume * volume }
+    func setVolume(_ v: Double) { volume = min(1, max(0, v)); muted = false }
     var cardWidth: Double = UserDefaults.standard.object(forKey: "cardWidth") as? Double ?? 230 {
         didSet { UserDefaults.standard.set(cardWidth, forKey: "cardWidth") }
     }
@@ -78,7 +86,8 @@ final class AppModel {
     /// Something not played since Plaza opened, while there is any.
     func playRandomMusic() {
         let all = allMusic
-        if let i = all.filter({ !watched.contains($0.id) }).randomElement() ?? all.randomElement() { play(i) }
+        guard let i = all.filter({ !watched.contains($0.id) }).randomElement() ?? all.randomElement() else { return }
+        play(i, in: [i] + all.filter { $0 != i }.shuffled())        // Next is another random one
     }
 
     /// Previous launch time: uploads newer than this are "new since last open".
@@ -251,7 +260,21 @@ final class AppModel {
             if !savedForLater.contains(i) { savedForLater.insert(i, at: 0) }
         }
     }
-    func play(_ i: Item) { watched.insert(i.id); playing = i }
+    /// The row or playlist the current item was started from, for the back and next buttons.
+    private var queue: [Item] = []
+    private var queueIndex = 0
+    func play(_ i: Item, in list: [Item] = []) {
+        let lists = [list, subscriptions, allWatchLater] + pools.map(\.items) + Source.allCases.compactMap { members[$0]?.items }
+        queue = lists.first { $0.contains(i) } ?? [i]
+        queueIndex = queue.firstIndex(of: i) ?? 0
+        watched.insert(i.id); playing = i
+    }
+    func neighbour(_ by: Int) -> Item? { queue.indices.contains(queueIndex + by) ? queue[queueIndex + by] : nil }
+    func step(_ by: Int) {
+        guard let i = neighbour(by) else { return }
+        queueIndex += by
+        watched.insert(i.id); playing = i
+    }
 
     func rerollAll() { withAnimation(.spring(duration: 0.5)) { if pools.isEmpty { randomTen.shuffle() } else { pickRandomTen() } } }
 }

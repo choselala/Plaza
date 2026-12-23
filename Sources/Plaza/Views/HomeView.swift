@@ -19,22 +19,21 @@ struct HomeView: View {
                 if !model.newSinceLastOpen.isEmpty { NewStrip() }
                 if let spot = model.continueSpot { ContinueBar(spot: spot) }
                 Shelf(title: "Subscriptions", logo: .youtube, trailing: quebecNote) {
-                    ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
+                    ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, model.visibleSubscriptions)
                 }
                 Shelf(title: "Watch Later", logo: .youtube, trailing: watchLaterNote) {
-                    ForEach(model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }) {
-                        CardView(item: $0, width: model.cardWidth)
-                    }
+                    let later = model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }
+                    ForEach(later) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, later)
                 }
                 if !model.vimeoFeed.isEmpty {
                     Shelf(logo: .vimeo) {
-                        ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }
+                        ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, model.vimeoFeed)
                     }
                 }
                 ForEach(MemberLibrary.sources.filter { $0 != .pbs }, id: \.self) { s in
                     if let items = model.members[s]?.items, !items.isEmpty {
                         Shelf(logo: s) {
-                            ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                            ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, items)
                         }
                     }
                 }
@@ -141,7 +140,7 @@ struct NewStrip: View {
                         VStack(spacing: 8) {
                             CardView(item: item, width: 168)
                             HStack(spacing: 6) {
-                                RoundIcon(symbol: "play.fill", filled: true) { model.play(item) }.help("Watch now")
+                                RoundIcon(symbol: "play.fill", filled: true) { model.play(item, in: model.newSinceLastOpen) }.help("Watch now")
                                 RoundIcon(symbol: "clock") { model.saveForLater(item) }.help("Save to Watch later")
                                 RoundIcon(symbol: "xmark") { model.dismiss(item) }.help("Dismiss")
                             }

@@ -22,7 +22,7 @@ struct RandomTenView: View {
                         .offset(x: 300 * cos(a), y: 300 * sin(a))
                         .onTapGesture { selected = item }
                         .contextMenu {
-                            Button("Play", systemImage: "play.fill") { model.play(item) }
+                            Button("Play", systemImage: "play.fill") { model.play(item, in: model.randomTen) }
                             Button("Re-roll this slot", systemImage: "dice") { withAnimation { model.reroll(item) } }
                             if let p = item.playlists.first {
                                 Button("Ignore “\(p)”", systemImage: "eye.slash") { withAnimation { model.ignorePlaylist(p) } }
@@ -47,9 +47,9 @@ struct RandomTenView: View {
 
             if let s = selected ?? model.randomTen.first {
                 VStack(alignment: .leading, spacing: 16) {
-                    CardView(item: s, width: 460, subtitle: "from \(s.playlists.first ?? "a playlist")")
+                    CardView(item: s, width: 460, subtitle: "from \(s.playlists.first ?? "a playlist")").environment(\.playQueue, model.randomTen)
                     HStack(spacing: 10) {
-                        PillButton(title: "Play", symbol: "play.fill", prominent: true) { model.play(s) }
+                        PillButton(title: "Play", symbol: "play.fill", prominent: true) { model.play(s, in: model.randomTen) }
                         RoundIcon(symbol: "dice", size: 36) {
                             withAnimation { model.reroll(s); selected = nil }
                         }.help("Re-roll this slot")
@@ -90,6 +90,7 @@ struct LengthView: View {
                         let long = (i.duration ?? 0) >= 3600
                         CardView(item: i, width: long ? 300 : 190)
                     }
+                    .environment(\.playQueue, items)
                 }
             }
             .padding(28)
@@ -120,7 +121,7 @@ struct OneAtATimeView: View {
                         .padding(.horizontal, 22).padding(.vertical, 16)
                         .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         Spacer()
-                        RoundIcon(symbol: "play.fill", filled: true, size: 72) { model.play(i) }
+                        RoundIcon(symbol: "play.fill", filled: true, size: 72) { model.play(i, in: items) }
                     }
                     .padding(28)
                 }

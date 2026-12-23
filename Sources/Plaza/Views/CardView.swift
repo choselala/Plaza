@@ -8,6 +8,7 @@ struct CardView: View {
     let item: Item
     var width: CGFloat
     var subtitle: String? = nil
+    @Environment(\.playQueue) private var queue
     @State private var hover = false
 
     var body: some View {
@@ -48,7 +49,7 @@ struct CardView: View {
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
-        .onTapGesture { model.play(item) }
+        .onTapGesture { model.play(item, in: queue) }
         .contextMenu {
             Button("Save to Watch later", systemImage: "clock") { model.saveForLater(item) }
             Button("Mark as watched", systemImage: "checkmark") { model.watched.insert(item.id) }
@@ -59,6 +60,11 @@ struct CardView: View {
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The row a card sits in, so the player knows what comes before and after it.
+    @Entry var playQueue: [Item] = []
 }
 
 /// AsyncImage with a calm placeholder.

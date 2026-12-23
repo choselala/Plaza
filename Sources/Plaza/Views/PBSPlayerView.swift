@@ -37,7 +37,7 @@ struct PBSPlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if opened, let page = PBS.videoURL(item.sourceID) {
-                PBSWebView(page: page, startAt: app.resumePoint(item), rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0)
+                PBSWebView(page: page, startAt: app.resumePoint(item), gain: app.gain, rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0)
             }
             if let why = pm.problem {
                 VStack(spacing: 14) {
@@ -48,20 +48,7 @@ struct PBSPlayerScreen: View {
             } else if !pm.playing {
                 ProgressView().controlSize(.large).tint(Theme.accent)
             }
-            VStack {
-                HStack(spacing: 14) {
-                    RoundIcon(symbol: "chevron.left", size: 44) { app.playing = nil }.help("Back")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(Theme.display(14)).foregroundStyle(Theme.text).lineLimit(1)
-                        Text("\(item.creator) · PBS").font(Theme.body(12)).foregroundStyle(Theme.muted)
-                    }
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Spacer()
-                }
-                Spacer()
-            }
-            .padding(24)
+            PlayerChrome(item: item, pm: pm, bar: pm.problem == nil, close: { app.playing = nil })
         }
         .task {
             rules = await PBSBlocker.rules()
@@ -79,7 +66,6 @@ struct PBSPlayerScreen: View {
         }
         .onChange(of: pm.ended) { if pm.ended { save(); app.playing = nil } }       // before PBS starts its next video
         .onDisappear { save() }
-        .onExitCommand { app.playing = nil }
     }
 
     private func openPage() { app.pbsPage = PBS.videoURL(item.sourceID); app.showingPBS = true; app.playing = nil }
@@ -87,17 +73,33 @@ struct PBSPlayerScreen: View {
 }
 
 @MainActor @Observable
-final class PBSPlayerModel {
+final class PBSPlayerModel: Playback {
     var playing = false
+    var isPlaying = false
+    var started: Bool { playing }
+    var chapters: [YtDlp.Chapter] = []
+    var scrub: Double?
+    var subtitles: Bool?
     var ended = false
     var position: Double = 0
     var duration: Double = 0
     var problem: String?
+    /// Runs one of Plaza's functions in PBS's player.
+    var command: ((String) -> Void)?
+
+    func toggle() { command?("plazaToggle()") }
+    func seek(to s: Double) { position = clamped(s); command?("plazaSeek(\(position))") }
+    func toggleSubtitles() {
+        guard let on = subtitles else { return }
+        command?("plazaSubtitles(\(!on))")
+        subtitles = !on
+    }
 }
 
 private struct PBSWebView: NSViewRepresentable {
     let page: URL
     let startAt: Double?
+    let gain: Double
     let rules: WKContentRuleList?
     let model: PBSPlayerModel
 
@@ -112,7 +114,7 @@ private struct PBSWebView: NSViewRepresentable {
         if let rules { c.userContentController.add(rules) }
         c.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: "pbs")
         c.userContentController.addUserScript(WKUserScript(source: Self.fill, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-        c.userContentController.addUserScript(WKUserScript(source: Self.follow(startAt ?? 0), injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        c.userContentController.addUserScript(WKUserScript(source: Self.follow(startAt ?? 0, gain), injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
         let v = WKWebView(frame: .zero, configuration: c)
         v.navigationDelegate = context.coordinator
         v.uiDelegate = context.coordinator
@@ -120,7 +122,10 @@ private struct PBSWebView: NSViewRepresentable {
         v.load(URLRequest(url: page))
         return v
     }
-    func updateNSView(_ v: WKWebView, context: Context) {}
+    func updateNSView(_ v: WKWebView, context: Context) {
+        context.coordinator.gain = gain
+        context.coordinator.applyVolume(v)
+    }
 
     static func dismantleNSView(_ v: WKWebView, coordinator: Coordinator) {
         v.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -140,14 +145,20 @@ private struct PBSWebView: NSViewRepresentable {
     }
     """
 
-    /// In PBS's player: start it, go to Plaza's saved position, and report where it is. No speed button (Adam watches at 1x).
-    private static func follow(_ start: Double) -> String {
+    /// In PBS's player: hide its bar (Plaza's does the same), start it, go to Plaza's saved position, and report where it is.
+    private static func follow(_ start: Double, _ gain: Double) -> String {
         """
         if (location.host === "player.pbs.org" && window !== window.top) {
-          const say = (event, v) => webkit.messageHandlers.pbs.postMessage({event, position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0});
+          const texts = v => v ? [...v.textTracks].filter(t => t.kind === "captions" || t.kind === "subtitles") : [];
+          const say = (event, v) => webkit.messageHandlers.pbs.postMessage({event, paused: !v || v.paused, subtitles: texts(v).length ? texts(v).some(t => t.mode === "showing") : null, position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0});
           const s = document.createElement("style");
-          s.textContent = ".vjs-playback-rate{display:none!important}";
+          s.textContent = ".vjs-control-bar,.vjs-big-play-button,.vjs-title-bar,.vjs-dock-text,.vjs-dock-shelf{display:none!important}";
           document.documentElement.append(s);
+          window.plazaGain = \(gain);
+          window.plazaVolume = g => { window.plazaGain = g; const v = document.querySelector("video"); if (v) { v.volume = g; v.muted = g === 0; } };
+          window.plazaToggle = () => { const v = document.querySelector("video"); if (v) v.paused ? v.play().catch(() => {}) : v.pause(); };
+          window.plazaSeek = s => { const v = document.querySelector("video"); if (v) v.currentTime = s; };
+          window.plazaSubtitles = on => { const v = document.querySelector("video"), t = texts(v); t.forEach(x => x.mode = "disabled"); if (on && t.length) (t.find(x => x.language.startsWith(navigator.language.slice(0, 2))) || t[0]).mode = "showing"; };
           let seen = null, moved = false, tries = 0;
           setInterval(() => {
             const v = document.querySelector("video");
@@ -156,10 +167,13 @@ private struct PBSWebView: NSViewRepresentable {
             if (!v || v === seen) return;
             seen = v;
             v.addEventListener("playing", () => {
+              plazaVolume(window.plazaGain);
               if (!moved) { moved = true; if (\(start) > 20 && Math.abs(v.currentTime - \(start)) > 15) v.currentTime = \(start); }
               say("playing", v);
             });
             v.addEventListener("timeupdate", () => { if (!v.paused) say("time", v); });
+            for (const e of ["pause", "play"]) v.addEventListener(e, () => say(e, v));
+            v.textTracks.addEventListener("addtrack", () => say("tracks", v));
             v.addEventListener("ended", () => { if (v.duration > 60) say("ended", v); });
           }, 300);
         }
@@ -169,17 +183,32 @@ private struct PBSWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         let page: URL
         let model: PBSPlayerModel
+        var gain = 1.0
+        private var player: WKFrameInfo?
+        private var applied: Double?
         init(_ p: URL, _ m: PBSPlayerModel) { page = p; model = m }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.securityOrigin.host == "player.pbs.org", let m = message.body as? [String: Any], !model.ended else { return }
+            if player == nil {
+                let f = message.frameInfo
+                player = f
+                model.command = { [weak w = message.webView] in w?.evaluateJavaScript($0, in: f, in: .defaultClient) }
+                if let w = message.webView { applyVolume(w) } }
             model.position = m["position"] as? Double ?? model.position
+            if let p = m["paused"] as? Bool { model.isPlaying = !p }
+            model.subtitles = m["subtitles"] as? Bool
             if let d = m["duration"] as? Double, d > 0 { model.duration = d }
             switch m["event"] as? String {
             case "playing", "time": model.playing = true; model.problem = nil
             case "ended": model.ended = true
             default: break
             }
+        }
+        func applyVolume(_ w: WKWebView) {
+            guard let player, applied != gain else { return }
+            applied = gain
+            w.evaluateJavaScript("window.plazaVolume && plazaVolume(\(gain))", in: player, in: .defaultClient)
         }
         /// The page itself stays on this video: a sign-in page belongs in the sign-in window, never here.
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {

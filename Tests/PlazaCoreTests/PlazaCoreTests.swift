@@ -317,3 +317,48 @@ private final class NetStub: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+final class TopQualityTests: XCTestCase {
+    private let master = """
+    #EXTM3U
+    #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="x, y",URI="audio/a.m3u8?t=1"
+    #EXT-X-STREAM-INF:BANDWIDTH=100,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="a"
+    hd.m3u8
+    #EXT-X-STREAM-INF:BANDWIDTH=300,CODECS="vp09.00.50.08,mp4a.40.2",RESOLUTION=3840x2160,FRAME-RATE=60,AUDIO="a"
+    https://cdn.example.com/uhd.m3u8
+    #EXT-X-STREAM-INF:BANDWIDTH=50,CODECS="avc1.4d401e",RESOLUTION=640x360
+    sd.m3u8
+    """
+    private let base = URL(string: "https://v.example.com/x/master.m3u8")!
+
+    func testKeepsOnlyTheHighest() throws {
+        let r = try XCTUnwrap(TopQuality.master(master, base: base) { _ in true })
+        XCTAssertEqual(r.height, 2160)
+        XCTAssertTrue(r.text.contains("https://cdn.example.com/uhd.m3u8"))
+        XCTAssertFalse(r.text.contains("hd.m3u8\n#")); XCTAssertFalse(r.text.contains("sd.m3u8"))
+        XCTAssertTrue(r.text.contains("NAME=\"x, y\",URI=\"https://v.example.com/x/audio/a.m3u8?t=1\""))
+    }
+    func testSkipsWhatThisMacCannotPlay() throws {
+        let r = try XCTUnwrap(TopQuality.master(master, base: base) { $0 != "vp09" })
+        XCTAssertEqual(r.height, 1080)
+        XCTAssertTrue(r.text.hasSuffix("https://v.example.com/x/hd.m3u8\n"))
+    }
+    func testLeavesOtherStreamsAlone() {
+        XCTAssertNil(TopQuality.master("#EXTM3U\n#EXTINF:6,\nseg1.ts\n", base: base) { _ in true })
+        XCTAssertNil(TopQuality.master("<html>", base: base) { _ in true })
+        XCTAssertNil(TopQuality.master("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\naudio.m3u8\n", base: base) { _ in true })
+    }
+}
+
+final class ChapterStepsTests: XCTestCase {
+    func testSteps() {
+        let c = [0.0, 60, 120]
+        XCTAssertEqual(ChapterSteps.next(c, from: 10), 60)
+        XCTAssertEqual(ChapterSteps.next(c, from: 60), 120)
+        XCTAssertNil(ChapterSteps.next(c, from: 130))
+        XCTAssertEqual(ChapterSteps.previous(c, from: 90), 60)
+        XCTAssertEqual(ChapterSteps.previous(c, from: 61), 0)
+        XCTAssertEqual(ChapterSteps.previous(c, from: 1), 0)
+        XCTAssertNil(ChapterSteps.previous([], from: 5))
+    }
+}
