@@ -25,6 +25,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
 final class AppModel {
     var mode: ViewMode = .home
     var playing: Item?
+    var showingPBS = false
 
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {
@@ -68,6 +69,12 @@ final class AppModel {
     var vimeoError: String?
     private var vimeoRefreshing = false
     var vimeoFeed: [Item] { vimeo?.feed ?? [] }
+
+    // Patreon, Substack and Supercast, each with its own cache and its own error.
+    var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches()
+    var memberErrors: [Source: String] = [:]
+    private var memberBusy: Set<Source> = []
+
     var allWatchLater: [Item] { watchLater + (vimeo?.watchLater ?? []) }
     /// What Random 10 draws from: YouTube playlists plus Vimeo's likes and Watch Later.
     private var allPools: [LibrarySnapshot.Pool] { pools + (vimeo?.pools ?? []) }
@@ -94,8 +101,11 @@ final class AppModel {
     /// Refreshes from YouTube if connected and the cache is older than 30 min (or forced).
     func refresh(force: Bool = false) async {
         async let v: Void = refreshVimeo(force: force)
+        async let p: Void = refreshMember(.patreon, force: force)
+        async let s: Void = refreshMember(.substack, force: force)
+        async let c: Void = refreshMember(.supercast, force: force)
         await refreshYouTube(force: force)
-        await v
+        _ = await (v, p, s, c)
     }
 
     func refreshVimeo(force: Bool = false) async {
@@ -110,6 +120,26 @@ final class AppModel {
             withAnimation(.easeInOut(duration: 0.4)) { vimeo = snap }
             vimeoError = snap.problem
         } catch { vimeoError = Redact.text(error.localizedDescription) }
+    }
+
+    /// At most hourly (audit: feeds and Substack watch for frequent polling).
+    func refreshMember(_ s: Source, force: Bool = false) async {
+        guard MemberLibrary.isConnected(s), !memberBusy.contains(s) else { return }
+        if !force, let f = members[s]?.fetched, Date().timeIntervalSince(f) < 3600 { return }
+        memberBusy.insert(s); defer { memberBusy.remove(s) }
+        do {
+            let snap = try await MemberLibrary.fetch(s, old: members[s])
+            guard MemberLibrary.isConnected(s) else { return }      // signed out meanwhile
+            MemberLibrary.save(snap, s)
+            withAnimation(.easeInOut(duration: 0.4)) { members[s] = snap }
+            memberErrors[s] = snap.problem
+        } catch { memberErrors[s] = Redact.text(error.localizedDescription) }
+    }
+
+    func forgetMember(_ s: Source) {
+        MemberLibrary.clearCache(s)
+        withAnimation { members[s] = nil }
+        memberErrors[s] = nil
     }
 
     func forgetVimeo() {

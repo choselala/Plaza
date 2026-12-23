@@ -74,32 +74,30 @@ struct Thumbnail: View {
     }
 }
 
-/// Tile for a paid source that isn't connected yet: shows the creator, never an invented post.
-struct CreatorTile: View {
+/// A whole service as one tile: opens it, or its place in Settings.
+struct SourceTile: View {
     let source: Source
-    let name: String
+    let note: String
     var width: CGFloat
+    let action: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
                 RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.card)
-                VStack(spacing: 8) {
-                    Image(systemName: source == .supercast || source == .substack ? "waveform" : "lock.open")
-                        .font(.system(size: 22, weight: .medium))
-                    Text(initials).font(Theme.display(16)).tracking(1.5)
+                    .overlay { Image(systemName: symbol).font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.muted) }
+                    .frame(width: width, height: width * 9 / 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(source.displayName).font(Theme.body(14, .bold)).foregroundStyle(Theme.text)
+                    Text(note).font(Theme.body(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
-                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 4)
             }
-            .frame(width: width, height: width * 9 / 16)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(Theme.body(14, .bold)).foregroundStyle(Theme.text)
-                Text("\(source.displayName) · connects after Session 0").font(Theme.body(12)).foregroundStyle(Theme.muted).lineLimit(1)
-            }
-            .padding(.horizontal, 4)
+            .frame(width: width, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .frame(width: width, alignment: .leading)
+        .buttonStyle(.plain)
     }
-    private var initials: String {
-        name.split(separator: " ").prefix(3).compactMap { $0.first.map(String.init) }.joined()
+    private var symbol: String {
+        switch source { case .supercast: return "waveform"; case .substack: return "text.book.closed"; case .pbs: return "tv"; default: return "person.2" }
     }
 }

@@ -33,6 +33,8 @@ public struct EngineManifest: Codable, Equatable, Sendable {
         self.ytdlp = ytdlp; self.deno = deno; self.youtube = youtube; self.notes = notes
     }
 
+    public var isApproved: Bool { ytdlp.sha256?.count == 64 && deno.sha256?.count == 64 }
+
     public static func load(_ url: URL) throws -> EngineManifest {
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
         return try d.decode(EngineManifest.self, from: Data(contentsOf: url))

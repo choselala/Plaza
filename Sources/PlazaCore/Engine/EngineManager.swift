@@ -21,7 +21,7 @@ public actor EngineManager {
             case .hashMismatch(let a): return "\(a): SHA-256 doesn't match the approved value — not installed"
             case .noHash(let a): return "\(a): no approved SHA-256 — not installed"
             case .missingBinary(let a): return "\(a): archive didn't contain the expected program"
-            case .notInstalled: return "No engine installed yet (run: plaza-spike engine install)"
+            case .notInstalled: return "The YouTube engine isn't installed yet (Settings → Accounts)"
             }
         }
     }
@@ -44,6 +44,18 @@ public actor EngineManager {
     public func denoURL() throws -> URL {
         let i = try installed()
         return Paths.currentEngine.appendingPathComponent(i.denoBinary)
+    }
+
+    /// Installs what the repo's approved.json names; the copy inside the app is used offline, or while the online one
+    /// has no hashes.
+    public func installApproved(bundled: URL?) async throws -> Installed {
+        var manifest = bundled.flatMap { try? EngineManifest.load($0) }
+        if let (d, _) = try? await Net.shared.get(EngineManifest.remote, expectJSON: false) {
+            let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+            if let online = try? dec.decode(EngineManifest.self, from: d), online.isApproved { manifest = online }
+        }
+        guard let manifest, manifest.isApproved else { throw Problem.noHash("approved.json") }
+        return try await install(manifest)
     }
 
     // MARK: Installing

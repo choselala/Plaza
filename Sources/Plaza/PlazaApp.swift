@@ -54,7 +54,9 @@ struct ContentView: View {
             if let item = model.playing, item.source == .vimeo {
                 VimeoPlayerScreen(item: item).transition(.opacity)
             } else if let item = model.playing {
-                PlayerScreen(item: item).transition(.opacity)       // no top bar, no Québec flag during playback
+                PlayerScreen(item: item).id(item.id).transition(.opacity)       // no top bar, no Québec flag during playback
+            } else if model.showingPBS {
+                PBSScreen().transition(.opacity)
             } else {
                 VStack(spacing: 0) {
                     TopBar()
@@ -72,6 +74,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: model.playing)
+        .animation(.easeInOut(duration: 0.3), value: model.showingPBS)
     }
 }
 

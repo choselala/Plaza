@@ -145,7 +145,7 @@ func run() async -> Int32 {
 
         case ("substack", "list"):
             guard let pub = rest.first ?? (sub == "list" ? nil : sub) else { fail("usage: substack list <publication>"); return 2 }
-            let items = try await Substack().mediaPosts(pub)
+            let items = try await Substack().mediaPosts(.init(id: pub, name: pub, subdomain: pub, paid: false))
             pass("Substack \(pub): \(items.count) media posts (\(items.prefix(3).map(\.title).joined(separator: " · ")))")
 
         case ("quebec", _):

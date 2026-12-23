@@ -1,21 +1,21 @@
 {
   "schema": 1,
-  "approvedAt": null,
-  "approvedBy": "placeholder",
+  "approvedAt": "2026-12-23T18:00:00Z",
+  "approvedBy": "manual",
   "ytdlp": {
     "version": "2026.11.23",
     "asset": "yt-dlp_macos.zip",
     "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp_macos.zip",
-    "sha256": null
+    "sha256": "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b"
   },
   "deno": {
-    "version": "unset",
+    "version": "v2.9.8",
     "asset": "deno-aarch64-apple-darwin.zip",
-    "url": "https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip",
-    "sha256": null
+    "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip",
+    "sha256": "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e"
   },
   "youtube": {
     "clientOrder": []
   },
-  "notes": "Placeholder. The m1 canary (m1/plaza-canary.sh) replaces this file with a tested version and real hashes. Apps refuse to install an artifact whose sha256 is null."
+  "notes": "Approved by hand: the versions running on the m5 since 2026-12-05. Hashes checked on 2026-12-23 against yt-dlp's SHA2-256SUMS and Deno's .sha256sum. The m1 canary (m1/plaza-canary.sh) replaces this file once it runs."
 }

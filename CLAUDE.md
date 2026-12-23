@@ -36,8 +36,8 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
     symlink, keep 3), `YtDlp` (resolve, flat playlists, Safari cookie import), `Signatures` (`rules/signatures.json`
     → repair ladder step).
   - `Adapters/` — `SponsorBlock` (hash-prefix route), `YouTubeAPI` (Data API v3, OAuth loopback + PKCE for the spike),
-    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` (public `/feed`), `Patreon` (stub:
-    needs a signed-in WebKit session, built with the app).
+    `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` and `Patreon` (what their
+    JSON means; the app's `SiteSession` fetches it), `PrivateFeeds` (Supercast).
   - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
   - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
 - **Shared code (`Vendor/AdonisKit/`):** `PoliteNet`, `Keychain`, `JSONValue`, `AppLog`, `AppPaths`, `SettingsKit`, copied from the
@@ -80,6 +80,16 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): Patreon, Substack, PBS and Supercast, and YouTube setup without Terminal.** Settings → Accounts has Sign In…
+  for Patreon, Substack and PBS (the site's own page in its own WebKit store, `SiteSession` + `SignInSheet`; no script on it,
+  only its address is read), a private feed link for Supercast (Keychain), and for YouTube **Install Engine** and **Choose Google
+  File…**. Lists: `MemberLibrary` (Patreon and Substack through the signed-in session, at most hourly; one cache file each).
+  PBS is its own site inside Plaza, from the PBS tile on Home. `engine/approved.json` now names the m5's versions with hashes
+  checked against the makers' lists ("manual", until the m1 canary runs). 22 tests pass. Checked by eye with an isolated copy: the
+  three sign-in pages, public Substack video and audio, a public Patreon video.
+  **Not checked, needs Adam's sign-ins:** Patreon's membership list, Substack's subscription list, paid posts, the PBS screen, PBS after
+  sign-in and Passport (copy-protected) titles, a real Supercast feed, Install Engine's download. The first two shapes come from
+  other people's notes: if a list stays empty after sign-in, look at `Patreon.campaigns` / `Substack.publications` first.
 - **2026-12-23 (m4): Settings window and Vimeo.** Settings… (⌘,) in the house layout: General · Library · Player (SponsorBlock
   switches) · Accounts · Advanced · Updates (`Views/SettingsView.swift`, look from the shared `SettingsKit`). No Shared Keys
   File section on purpose: Plaza's tokens never go to iCloud. Accounts: YouTube (connect, import from Safari) and Vimeo (paste a
@@ -88,7 +98,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
   keeps the old jar. 18 tests pass. Checked by eye on the m4 with an isolated copy and public videos. Not checked: a real Vimeo
   token and its three lists (`/me/feed` may be retired), Connect Google and Import from Safari from the window.
   Known: Vimeo's speed button shows (uploader's choice, `speed=0` is ignored); copy-protected videos may not start.
-  Still to do in Settings: the "official YouTube player" switch (decision 2), Supercast, Substack, Patreon, PBS.
+  Still to do in Settings: the "official YouTube player" switch (decision 2).
 - **2026-12-23: shared code is v0.3.1** (log writer fix). `AppLog` used `FileHandle.write(_:)`, which raises an exception Swift can't catch when iCloud refuses the write (it crashed Release Feed twice). Now `write(contentsOf:)`. 15 tests pass.
 - **2026-12-23 (m4): AdonisKit phase K3 (v0.3.0).** Plaza's own `JSONValue`,
   `AppLog`, `Keychain` and web client are replaced by the shared ones (`Vendor/AdonisKit`); behaviour is meant to be the

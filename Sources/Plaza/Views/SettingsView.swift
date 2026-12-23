@@ -2,6 +2,7 @@ import AdonisKit
 import AppKit
 import PlazaCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The house Settings window (the `mac-settings-layout` skill): General · Library · Player · Accounts · Advanced · Updates.
 /// There is no Shared Keys File section on purpose: Plaza's tokens never go to iCloud, each Mac keeps its own.
@@ -16,7 +17,7 @@ struct SettingsView: View {
             LibrarySettings().tag("library").tabItem { Label("Library", systemImage: "rectangle.stack") }
             PlayerSettings().tag("player").tabItem { Label("Player", systemImage: "play.rectangle") }
             AccountSettings(accounts: accounts).tag("accounts").tabItem {
-                Label("Accounts", systemImage: accountsTabSymbol(max(accounts.youtube(model).0, accounts.vimeo(model).0)))
+                Label("Accounts", systemImage: accountsTabSymbol(accounts.worst(model)))
             }
             AdvancedSettings().tag("advanced").tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
             Form { PlazaUpdatesSection() }.formStyle(.grouped)
@@ -72,13 +73,14 @@ private struct LibrarySettings: View {
             Section {
                 LabeledContent("YouTube", value: ago(model.lastFetched))
                 LabeledContent("Vimeo", value: ago(model.vimeo?.fetched))
+                ForEach(MemberLibrary.sources, id: \.self) { LabeledContent($0.displayName, value: ago(model.members[$0]?.fetched)) }
                 HStack {
                     Button("Refresh Now") { busy = true; Task { await model.refresh(force: true); busy = false } }
                         .disabled(busy || model.refreshing)
                     if busy || model.refreshing { ProgressView().controlSize(.small) }
                     Spacer()
                 }
-            } header: { Text("Last Refreshed") } footer: { foot("Refreshes when Plaza opens, at most every 30 minutes.") }
+            } header: { Text("Last Refreshed") } footer: { foot("Refreshes when Plaza opens, at most every 30 to 60 minutes.") }
             Section {
                 if model.ignoredPlaylists.isEmpty {
                     Text("None").foregroundStyle(.secondary)
@@ -135,6 +137,11 @@ final class AccountsModel {
     private(set) var youtubeNote = ""
     private(set) var vimeoNote = ""
     private(set) var needsDiskAccess = false
+    private(set) var hasEngine = true
+    private(set) var connected: Set<Source> = []
+    private(set) var feeds: [String] = []
+    private(set) var memberBusy: Set<Source> = []
+    private(set) var memberNote: [Source: String] = [:]
     var vimeoName: String { UserDefaults.standard.string(forKey: "vimeoName") ?? "" }
     var hasGoogleClient: Bool { FileManager.default.fileExists(atPath: Paths.googleOAuthClient.path) }
 
@@ -142,6 +149,110 @@ final class AccountsModel {
         hasGoogle = Secrets.get(.googleRefresh) != nil
         hasJar = FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path)
         hasVimeo = Secrets.get(.vimeoToken) != nil
+        connected = Set([Source.patreon, .substack, .pbs, .supercast].filter { MemberLibrary.isConnected($0) || SiteSession.of($0)?.isConnected == true })
+        feeds = PrivateFeeds.saved
+        Task { hasEngine = (try? await EngineManager.shared.installed()) != nil }
+    }
+
+    func worst(_ m: AppModel) -> Health {
+        ([youtube(m).0, vimeo(m).0] + [Source.patreon, .substack, .pbs, .supercast].map { member($0, m).0 }).max() ?? .off
+    }
+
+    // MARK: Patreon, Substack, PBS, Supercast
+
+    func member(_ s: Source, _ m: AppModel) -> (Health, String) {
+        if memberBusy.contains(s) { return (.off, "Loading…") }
+        guard connected.contains(s) else { return (.off, "Not connected") }
+        if s == .pbs { return (.ok, "Signed in") }
+        if m.memberErrors[s] != nil { return (m.members[s]?.problem == nil ? .bad : .warn, "Needs a look") }
+        guard let snap = m.members[s] else { return (.warn, "Connected · not loaded yet") }
+        let who = UserDefaults.standard.string(forKey: "memberName.\(s.rawValue)") ?? ""
+        return (.ok, (who.isEmpty ? "Connected" : "Connected as \(who)") + " · \(snap.items.count) items")
+    }
+
+    /// Asks the site whether Adam is signed in now: nil for yes, else the reason. On yes, loads his lists in the background.
+    func confirmSignIn(_ s: Source, _ m: AppModel) async -> String? {
+        do {
+            let name = try await MemberLibrary.confirm(s)
+            UserDefaults.standard.set(name, forKey: "memberName.\(s.rawValue)")
+            SiteSession.of(s)?.isConnected = true
+            memberNote[s] = nil
+            reload()
+            if s != .pbs { Task { await load(s, m) } }
+            return nil
+        } catch SiteSession.Problem.signedOut { return "Not signed in yet" }
+        catch { return Redact.text(error.localizedDescription) }
+    }
+
+    func load(_ s: Source, _ m: AppModel) async {
+        memberBusy.insert(s); defer { memberBusy.remove(s) }
+        await m.refreshMember(s, force: true)
+        if let snap = m.members[s], m.memberErrors[s] == nil {
+            memberNote[s] = "\(snap.items.count) videos and episodes from \(snap.creators) \(s == .supercast ? "feeds" : s == .substack ? "publications" : "creators")"
+        } else { memberNote[s] = nil }
+    }
+
+    func signOut(_ s: Source, _ m: AppModel) async {
+        await SiteSession.of(s)?.signOut()
+        UserDefaults.standard.removeObject(forKey: "memberName.\(s.rawValue)")
+        m.forgetMember(s)
+        memberNote[s] = "Signed out on this Mac"
+        reload()
+    }
+
+    /// Saves a feed link only once it has opened as a podcast feed.
+    func addFeed(_ link: String, _ m: AppModel) async -> Bool {
+        memberBusy.insert(.supercast)
+        do {
+            guard !feeds.contains(link) else { throw PrivateFeeds.Problem.notALink }
+            _ = try await PrivateFeeds.fetch(link)
+            guard PrivateFeeds.save(PrivateFeeds.saved + [link]) else { memberBusy.remove(.supercast); memberNote[.supercast] = "The Keychain didn't save it"; return false }
+        } catch {
+            memberBusy.remove(.supercast)
+            memberNote[.supercast] = feeds.contains(link) ? "That feed is already here" : Redact.text(error.localizedDescription)
+            return false
+        }
+        reload()
+        await load(.supercast, m)
+        return true
+    }
+
+    func removeFeeds(_ m: AppModel) {
+        Secrets.remove(.supercastFeed)
+        m.forgetMember(.supercast)
+        memberNote[.supercast] = "Feeds removed"
+        reload()
+    }
+
+    // MARK: YouTube's two one-time pieces
+
+    func installEngine() async {
+        youtubeBusy = "Installing engine…"; youtubeNote = ""
+        defer { youtubeBusy = ""; reload() }
+        do {
+            let i = try await EngineManager.shared.installApproved(bundled: Bundle.main.url(forResource: "approved", withExtension: "json"))
+            hasEngine = true
+            youtubeNote = "Engine \(i.ytdlpVersion) installed"
+        } catch { youtubeNote = Redact.text(error.localizedDescription) }
+    }
+
+    /// Copies the Google file Adam picks into Plaza's data folder, readable by him only.
+    func chooseGoogleFile() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.json]
+        p.message = "Choose google-oauth.json"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do {
+            let d = try Data(contentsOf: u)
+            guard let j = try? JSONValue.parse(d), (j["installed"] ?? j["web"])?["client_id"]?.string != nil else {
+                youtubeNote = "That isn't Google's client file"; return
+            }
+            try Paths.ensure(Paths.support)
+            try d.write(to: Paths.googleOAuthClient, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Paths.googleOAuthClient.path)
+            youtubeNote = "Google file added. Connect Google next"
+        } catch { youtubeNote = Redact.text(error.localizedDescription) }
+        reload()
     }
 
     func youtube(_ m: AppModel) -> (Health, String) {
@@ -219,26 +330,36 @@ private struct AccountSettings: View {
     @State private var token = ""
     @State private var changing = false
 
-    /// Services planned but not built: a status, no buttons.
-    private static let planned: [(name: String, domain: String, symbol: String, how: String)] = [
-        ("Supercast", "supercast.com", "waveform", "Private feed link"),
-        ("Substack", "substack.com", "text.book.closed", "Sign-in"),
-        ("Patreon", "patreon.com", "person.2", "Sign-in"),
-        ("PBS Passport", "pbs.org", "tv", "Sign-in"),
-    ]
+    @State private var signingIn: Source?
+    @State private var feed = ""
 
     var body: some View {
         Form {
             Section {
                 let y = accounts.youtube(model)
                 ServiceRow(name: "YouTube", domain: "youtube.com", symbol: "play.rectangle", health: y.0, status: y.1)
+                if !accounts.hasEngine || !accounts.hasGoogleClient {
+                    HStack {
+                        if !accounts.hasEngine {
+                            Button("Install Engine") { Task { await accounts.installEngine() } }
+                                .help("Downloads yt-dlp and Deno from their makers and checks them against Plaza's approved list.")
+                        }
+                        if !accounts.hasGoogleClient {
+                            Button("Choose Google File…") { accounts.chooseGoogleFile() }
+                                .help("google-oauth.json, from the Mac that's already connected.")
+                        }
+                        Spacer()
+                    }
+                    .disabled(!accounts.youtubeBusy.isEmpty)
+                }
                 HStack {
                     Button(accounts.hasGoogle ? "Reconnect Google…" : "Connect Google…") { Task { await accounts.connectGoogle(model) } }
                         .disabled(!accounts.hasGoogleClient)
                         .help(accounts.hasGoogleClient ? "Opens Google in your browser. Plaza can only read your lists."
-                              : "This Mac needs google-oauth.json in Plaza's data folder first. Copy it from the Mac that's connected.")
+                              : "This Mac needs google-oauth.json first: Choose Google File…")
                     Button("Import from Safari") { Task { await accounts.importSafari(model) } }
                         .help("Copies Safari's YouTube sign-in, which Watch Later needs. Sign in to YouTube in Safari first.")
+                        .disabled(!accounts.hasEngine)
                     Spacer()
                     if accounts.needsDiskAccess {
                         Button("Full Disk Access…") {
@@ -248,6 +369,7 @@ private struct AccountSettings: View {
                 }
                 .disabled(!accounts.youtubeBusy.isEmpty)
                 if let line = note(accounts.youtubeNote, model.youtubeError) { foot(line) }
+                else if !accounts.hasEngine { foot("The engine finds streams and reads Safari's sign-in") }
                 else if !accounts.hasGoogleClient { foot("google-oauth.json isn't on this Mac yet") }
             } footer: { foot("Subscriptions, playlists and Watch Later.") }
 
@@ -258,13 +380,60 @@ private struct AccountSettings: View {
                 if let line = note(accounts.vimeoNote, model.vimeoError) { foot(line) }
             } footer: { foot("Following, likes and Watch Later.") }
 
-            Section {
-                ForEach(Self.planned, id: \.name) {
-                    ServiceRow(name: $0.name, domain: $0.domain, symbol: $0.symbol, health: .off, status: $0.how)
-                }
-            } header: { Text("Not Built Yet") } footer: { HealthLegend() }
+            siteSection(.patreon, "patreon.com", "person.2", "Video and audio from creators you support.")
+            siteSection(.substack, "substack.com", "text.book.closed", "Video and audio posts you can open.")
+            siteSection(.pbs, "pbs.org", "tv", "Plays in PBS's own player, from the PBS tile on Home.")
+            feedSection
         }
         .formStyle(.grouped)
+        .sheet(item: $signingIn) { s in
+            if let session = SiteSession.of(s) { SignInSheet(session: session) { await accounts.confirmSignIn(s, model) } }
+        }
+    }
+
+    private func siteSection(_ s: Source, _ domain: String, _ symbol: String, _ use: String) -> some View {
+        Section {
+            let h = accounts.member(s, model), on = accounts.connected.contains(s)
+            ServiceRow(name: s.displayName, domain: domain, symbol: symbol, health: h.0, status: h.1)
+            HStack {
+                Button(on ? "Sign In Again…" : "Sign In…") { signingIn = s }
+                if on, s != .pbs { Button("Test") { Task { await accounts.load(s, model) } } }
+                Spacer()
+                if on { Button("Sign Out", role: .destructive) { Task { await accounts.signOut(s, model) } } }
+            }
+            .disabled(accounts.memberBusy.contains(s))
+            if on || accounts.memberNote[s]?.hasPrefix("Signed out") == true,
+               let line = note(accounts.memberNote[s] ?? "", model.memberErrors[s]) { foot(line) }
+        } footer: { foot(use) }
+    }
+
+    private var feedSection: some View {
+        Section {
+            let h = accounts.member(.supercast, model)
+            ServiceRow(name: "Supercast", domain: "supercast.com", symbol: "waveform", health: h.0, status: h.1)
+            SecureField("Feed link", text: $feed, prompt: Text(accounts.feeds.isEmpty ? "Paste your private feed link" : "Paste another feed link"))
+                .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(addFeed)
+            HStack {
+                Button("Add Feed", action: addFeed).disabled(trimmedFeed.isEmpty)
+                if !accounts.feeds.isEmpty { Button("Test") { Task { await accounts.load(.supercast, model) } } }
+                Spacer()
+                if !accounts.feeds.isEmpty { Button("Remove Feeds", role: .destructive) { accounts.removeFeeds(model) } }
+            }
+            .disabled(accounts.memberBusy.contains(.supercast))
+            if let line = note(accounts.memberNote[.supercast] ?? "", model.memberErrors[.supercast]) { foot(line) }
+        } footer: {
+            VStack(alignment: .leading, spacing: 10) {
+                foot("Private podcast episodes. Any private feed link works.")
+                HealthLegend()
+            }
+        }
+    }
+
+    private var trimmedFeed: String { feed.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func addFeed() {
+        let f = trimmedFeed
+        guard !f.isEmpty, !accounts.memberBusy.contains(.supercast) else { return }
+        Task { if await accounts.addFeed(f, model) { feed = "" } }
     }
 
     private func note(_ own: String, _ error: String?) -> String? { own.isEmpty ? error : own }
@@ -371,3 +540,5 @@ private struct PlazaUpdatesSection: View {
         }
     }
 }
+
+extension Source: Identifiable { public var id: String { rawValue } }

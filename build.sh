@@ -33,6 +33,7 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 if ls Support/Fonts/*.ttf >/dev/null 2>&1; then mkdir -p "$APP/Contents/Resources/Fonts"; cp Support/Fonts/*.ttf "$APP/Contents/Resources/Fonts/"; fi
 # Rules ship inside the app so a fresh install works offline.
 mkdir -p "$APP/Contents/Resources/rules"; cp rules/*.json "$APP/Contents/Resources/rules/"
+cp engine/approved.json "$APP/Contents/Resources/approved.json"
 
 # Build number = commit count, never typed in. A shallow clone would count too few, so a release refuses one.
 # A release's tag ends in this number (v0.1.<n>): the updater compares it with CFBundleVersion.
