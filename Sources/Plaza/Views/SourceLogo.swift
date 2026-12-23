@@ -27,6 +27,7 @@ struct SourceLogo: View {
                     .resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     .frame(width: height * 1.2, height: height * 1.2)       // the icon has a clear margin
             case .pbs: ServiceIcon(domain: "pbs.org", symbol: "tv", size: height)
+            case .kanopy: Text("kanopy").font(.system(size: height * 0.82, weight: .medium, design: .serif)).foregroundStyle(Theme.text).fixedSize()
             case .vimeo: ServiceIcon(domain: "vimeo.com", symbol: "v.circle", size: height)
             }
         }

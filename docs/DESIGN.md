@@ -55,6 +55,7 @@ to date; maroon pulsing = install; blue = restart).
 - P01: one control bar for every source, PBS and Vimeo included (decision 21): previous/next in the list, previous/next chapter, back/ahead 10 s,
   play, time (click: time left), subtitles where there are any, picture in picture (not on PBS or Vimeo). The progress bar can be dragged.
   Controls fade after 2 s without the mouse. Space or right-click: pause · double-click: full screen · Esc: one step back (2026-12-23).
+  The window takes the video's shape, so there are no black bars; Home gets its old size back (decision 23).
 - P01: the download button appears only for Patreon, Substack and podcast items.
 - P05: add a "Play YouTube in the official player" switch (Settings → Viewing) and show the Full Disk Access state
   with an "Open Settings" button.

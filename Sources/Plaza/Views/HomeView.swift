@@ -39,9 +39,12 @@ struct HomeView: View {
                 }
                 Shelf(logo: .pbs) {
                     SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
-                        if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
+                        if SiteSession.pbs.isConnected { model.site = .pbs } else { openAccounts() }
                     }
                     ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                }
+                Shelf(logo: .kanopy) {
+                    SourceTile(source: .kanopy, note: "Browse Kanopy", width: model.cardWidth) { model.site = .kanopy }
                 }
                 if !unconnected.isEmpty {
                     Shelf(title: "Not connected yet") {

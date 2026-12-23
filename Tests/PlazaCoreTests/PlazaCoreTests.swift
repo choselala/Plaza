@@ -362,3 +362,15 @@ final class ChapterStepsTests: XCTestCase {
         XCTAssertNil(ChapterSteps.previous([], from: 5))
     }
 }
+
+final class FitFrameTests: XCTestCase {
+    let screen = CGRect(x: 0, y: 31, width: 1920, height: 1049)
+    func testWindowTakesTheVideosShapeAndStaysOnScreen() {
+        let now = CGRect(x: 100, y: 100, width: 1440, height: 900)
+        XCTAssertEqual(FitFrame.video(16.0 / 9, in: now, screen: screen), CGRect(x: 100, y: 145, width: 1440, height: 810))
+        let tall = FitFrame.video(9.0 / 16, in: now, screen: screen)
+        XCTAssertEqual(tall.height, 1049); XCTAssertEqual(tall.width, 590); XCTAssertTrue(screen.contains(tall))
+        let edge = FitFrame.place(CGSize(width: 1440, height: 900), around: CGRect(x: 1500, y: 40, width: 400, height: 225), screen: screen)
+        XCTAssertTrue(screen.contains(edge))
+    }
+}

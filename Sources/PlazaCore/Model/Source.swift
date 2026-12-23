@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Source: String, Codable, CaseIterable, Sendable {
-    case youtube, patreon, substack, vimeo, pbs, podcasts
+    case youtube, patreon, substack, vimeo, pbs, podcasts, kanopy
 
     /// Files written before 2026-12-23 may still say "supercast".
     public init(from decoder: Decoder) throws {
@@ -20,6 +20,7 @@ public enum Source: String, Codable, CaseIterable, Sendable {
         case .vimeo: return "Vimeo"
         case .pbs: return "PBS Passport"
         case .podcasts: return "Podcasts"
+        case .kanopy: return "Kanopy"
         }
     }
 
@@ -28,7 +29,7 @@ public enum Source: String, Codable, CaseIterable, Sendable {
         switch self {
         case .patreon, .pbs: return true
         case .substack: return true        // only paid posts are shown as Substack's copy
-        case .youtube, .vimeo, .podcasts: return false
+        case .youtube, .vimeo, .podcasts, .kanopy: return false
         }
     }
 
@@ -36,12 +37,12 @@ public enum Source: String, Codable, CaseIterable, Sendable {
     public var allowsDownload: Bool {
         switch self {
         case .patreon, .substack, .podcasts: return true
-        case .youtube, .vimeo, .pbs: return false
+        case .youtube, .vimeo, .pbs, .kanopy: return false
         }
     }
 
-    /// PBS plays in its own player (DRM); everything else in Plaza's native player.
-    public var usesSitePlayer: Bool { self == .pbs }
+    /// These play in their own player (DRM); everything else in Plaza's native player.
+    public var usesSitePlayer: Bool { self == .pbs || self == .kanopy }
 }
 
 /// The four states a source can be in (P04). Only `.needsYou` asks Adam for anything.

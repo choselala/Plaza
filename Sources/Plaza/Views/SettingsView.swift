@@ -374,12 +374,25 @@ private struct AccountSettings: View {
             siteSection(.patreon, "patreon.com", "person.2", "Video and audio from creators you support.")
             siteSection(.substack, "substack.com", "text.book.closed", "Video and audio posts you can open.")
             siteSection(.pbs, "pbs.org", "tv", "Continue Watching, My List and new episodes of your shows.")
+            kanopySection
             podcastsSection
         }
         .formStyle(.grouped)
         .sheet(item: $signingIn) { s in
             if let session = SiteSession.of(s) { SignInSheet(session: session) { await accounts.confirmSignIn(s, model) } }
         }
+    }
+
+    /// No status light: Plaza asks Kanopy nothing, so it can't know whether Adam is signed in.
+    private var kanopySection: some View {
+        Section {
+            ServiceRow(name: "Kanopy", domain: "kanopy.com", symbol: "film", health: .off, status: accounts.memberNote[.kanopy] ?? "Sign in on its site")
+            HStack {
+                Button("Open Kanopy") { model.playing = nil; model.sitePage = nil; model.site = .kanopy }
+                Spacer()
+                Button("Sign Out", role: .destructive) { Task { model.site = nil; await accounts.signOut(.kanopy, model) } }
+            }
+        } footer: { foot("Films from your library, on Kanopy's own site.") }
     }
 
     private func siteSection(_ s: Source, _ domain: String, _ symbol: String, _ use: String) -> some View {

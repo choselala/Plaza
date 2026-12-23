@@ -1,7 +1,7 @@
 # Plaza — handoff notes
 
 Personal macOS app (Swift package, SwiftUI, macOS 26+, Apple Silicon only) that puts Adam's own subscribed and paid
-video and audio — YouTube Premium, Patreon, Substack, Vimeo, PBS Passport, Apple Podcasts — in one calm, click-driven
+video and audio — YouTube Premium, Patreon, Substack, Vimeo, PBS Passport, Apple Podcasts, Kanopy — in one calm, click-driven
 window. No recommendations, no algorithmic feed, text only when necessary.
 
 Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the technical source of truth),
@@ -82,6 +82,13 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.4.0. No black bars, PBS framing fixed, Kanopy.** `WindowFit` gives the window the shape in `AppModel.videoShape`, which each
+  player reports as `Playback.aspect`; the arithmetic is `FitFrame` in PlazaCore. PBS sat 60 pt too low (110 × 72 pt off in full screen) because its page
+  sets `translate`, which moves `position: fixed`: if it drifts again, measure `iframe[name="player"]` and look for a style like that on its parents.
+  Kanopy is `SiteScreen` (shared with PBS browsing) in its own store: no script, no lists, no autoplay (decision 24). It opens on
+  BAnQ's sign-in page, or on BAnQ's Kanopy home once that has been reached. 31 tests. Checked on the m4 in a
+  separate copy: 16:9 and 4:3 videos, resizing, zooming, full screen, Kanopy's sign-in page. Not checked: signing in to Kanopy and playing there (FairPlay
+  should work in WebKit), upright videos, the M5's 16:10 screen. Bars that are part of the video file itself stay.
 - **2026-12-23 (m4): 0.3.0, second half. One control bar on every source.** `Views/PlayerChrome.swift` draws it for anything that follows the
   `Playback` protocol: AVPlayer (`PlayerModel`), Vimeo (`controls=0`, messages to its player) and PBS (its bar hidden with CSS, functions in its
   frame). `PlayerInput.swift` has the keyboard, mouse and fading; the list behind previous/next is `AppModel.queue`. New: dragging, chapters in

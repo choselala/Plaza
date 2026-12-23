@@ -26,9 +26,12 @@ enum ViewMode: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class AppModel {
     var mode: ViewMode = .home
-    var playing: Item?
-    var showingPBS = false
-    var pbsPage: URL?           // a page to open there instead of My List
+    var playing: Item? { didSet { if playing == nil { videoShape = nil } } }
+    /// Width ÷ height of the video on screen; the window takes this shape.
+    var videoShape: Double?
+    /// A source's own site on screen (PBS, Kanopy), and a page to open there instead of its first one.
+    var site: Source?
+    var sitePage: URL?
 
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {

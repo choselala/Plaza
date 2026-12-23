@@ -16,7 +16,7 @@ struct VimeoPlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let page = Vimeo.embedURL(item.sourceID, startAt: vm.startAt), let start = vm.opened {
-                VimeoWebView(page: page, gain: app.gain, model: vm).id(start).opacity(vm.problem == nil ? 1 : 0)
+                VimeoWebView(page: page, gain: app.gain, model: vm).id(start).opacity(vm.problem == nil ? 1 : 0).ignoresSafeArea()
             }
             if let why = vm.problem {
                 VStack(spacing: 14) {
@@ -64,6 +64,7 @@ final class VimeoPlayerModel: Playback {
     var chapters: [YtDlp.Chapter] = []
     var scrub: Double?
     var subtitles: Bool?
+    var aspect: Double?
     var slow = false
     var position: Double = 0
     var duration: Double = 0
@@ -86,6 +87,7 @@ final class VimeoPlayerModel: Playback {
         case "ready": ready = true
         case "play", "playing": isPlaying = true
         case "pause", "ended": isPlaying = false
+        case "shape": if let w = data["w"] as? Double, let h = data["h"] as? Double, w > 0, h > 0 { aspect = w / h }
         case "subtitles": subtitles = data["on"] as? Bool
         case "chapters":
             let found = (data["list"] as? [[String: Any]] ?? []).compactMap { c in (c["startTime"] as? Double).map { ($0, c["title"] as? String ?? "") } }
@@ -146,7 +148,7 @@ private struct VimeoWebView: NSViewRepresentable {
         const send = (method, value) => document.querySelector("iframe").contentWindow.postMessage({method, value}, vimeo);
         // Vimeo's player starts muted; an explicit volume also turns its sound on.
         function plazaVolume(v) { gain = v; if (heard) { send("setMuted", v === 0); if (v > 0) send("setVolume", v); } }
-        let track = null;
+        let track = null, wide = 0;
         function subtitlesOn() { if (track) send("enableTextTrack", {language: track.language, kind: track.kind}); }
         const say = (event, data) => webkit.messageHandlers.vimeo.postMessage({event, data});
         addEventListener("message", e => {
@@ -158,6 +160,8 @@ private struct VimeoWebView: NSViewRepresentable {
             const best = m.value.map(q => q.id).filter(q => /^\\d+p/.test(q)).sort((a, b) => parseInt(b) - parseInt(a))[0];
             if (best) send("setQuality", best);
           }
+          if (m && m.method === "getVideoWidth") wide = m.value;
+          if (m && m.method === "getVideoHeight") say("shape", {w: wide, h: m.value});
           if (m && m.method === "getTextTracks" && Array.isArray(m.value) && m.value.length) {
             const mine = navigator.language.slice(0, 2);
             track = m.value.find(t => t.language.startsWith(mine)) || m.value[0];
@@ -166,7 +170,7 @@ private struct VimeoWebView: NSViewRepresentable {
           if (m && m.method === "getChapters" && Array.isArray(m.value) && m.value.length > 1) say("chapters", {list: m.value.map(c => ({startTime: c.startTime, title: c.title}))});
           if (!m || !m.event) return;
           if (m.event === "ready") for (const v of ["play", "pause", "ended", "timeupdate", "error"]) send("addEventListener", v);
-          if (m.event === "play" && !heard) { heard = true; plazaVolume(gain); send("getQualities"); send("getTextTracks"); send("getChapters"); }
+          if (m.event === "play" && !heard) { heard = true; plazaVolume(gain); send("getQualities"); send("getTextTracks"); send("getChapters"); send("getVideoWidth"); send("getVideoHeight"); }
           webkit.messageHandlers.vimeo.postMessage({event: m.event, data: m.data || {}});
         });
         </script>

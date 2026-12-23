@@ -23,6 +23,7 @@ final class PlayerModel: Playback {
     var failed: Bool { if case .failed = state { true } else { false } }
     var started: Bool { state == .playing }
     var subtitles: Bool?
+    var aspect: Double?
     private var legible: (group: AVMediaSelectionGroup, option: AVMediaSelectionOption)?
     private var seeking = 0
     let player = AVPlayer()
@@ -160,6 +161,10 @@ final class PlayerModel: Playback {
             MainActor.assumeIsolated {
                 guard let self, self.seeking == 0 else { return }
                 self.position = t.seconds
+                if let s = self.player.currentItem?.presentationSize, s.width > 0, s.height > 0 {
+                    let a = s.width / s.height
+                    if abs(a - (self.aspect ?? 0)) > 0.005 { self.aspect = a }
+                }
                 // Follows the picture-in-picture window's own button, and the end of the video.
                 if self.isPlaying != (self.player.rate != 0) { self.isPlaying = self.player.rate != 0 }
                 if let s = self.skips.first(where: { t.seconds >= $0.start && t.seconds < $0.end - 0.5 }) {
@@ -209,7 +214,7 @@ struct PlayerScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VideoSurface(pm: pm)
+            VideoSurface(pm: pm).ignoresSafeArea()
             if item.kind == .audio, pm.state == .playing {
                 VStack(spacing: 18) {
                     Thumbnail(item: item).frame(width: 420, height: 236)
