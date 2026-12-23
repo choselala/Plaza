@@ -56,7 +56,7 @@ struct CardView: View {
             Button("Copy link", systemImage: "link") {
                 if let u = item.pageURL { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }
             }
-            Button("Open on YouTube", systemImage: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
+            Button("Open on \(item.source.displayName)", systemImage: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
         }
     }
 }

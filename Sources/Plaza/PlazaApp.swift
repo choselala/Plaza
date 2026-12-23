@@ -28,8 +28,15 @@ struct PlazaApp: App {
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
             CommandGroup(after: .toolbar) {
-                Button("Refresh YouTube") { Task { await model.refresh(force: true) } }.keyboardShortcut("r")
+                Button("Refresh Library") { Task { await model.refresh(force: true) } }.keyboardShortcut("r")
             }
+        }
+
+        Settings {
+            SettingsView()
+                .environment(model)
+                .environment(updater)
+                .preferredColorScheme(.dark)
         }
 
         MenuBarExtra("Plaza", systemImage: "play.square.stack") {
@@ -44,7 +51,9 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
-            if let item = model.playing {
+            if let item = model.playing, item.source == .vimeo {
+                VimeoPlayerScreen(item: item).transition(.opacity)
+            } else if let item = model.playing {
                 PlayerScreen(item: item).transition(.opacity)       // no top bar, no Québec flag during playback
             } else {
                 VStack(spacing: 0) {
@@ -69,6 +78,7 @@ struct ContentView: View {
 /// Menu-bar mini: the newest few, click to open Plaza on that video.
 struct MenuBarMini: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         ForEach(model.newSinceLastOpen.prefix(5)) { i in
             Button("\(i.creator) — \(i.title.prefix(48))") {
@@ -78,6 +88,7 @@ struct MenuBarMini: View {
         }
         Divider()
         Button("Open Plaza") { NSApp.activate() }
+        Button("Settings…") { openSettings(); NSApp.activate() }
         Button("Quit Plaza") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

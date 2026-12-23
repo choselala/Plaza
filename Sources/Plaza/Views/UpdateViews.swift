@@ -44,7 +44,13 @@ struct UpdateToolbarItem: View {
 
 struct CheckForUpdatesButton: View {
     let updater: Updater
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
-        Button("Check for Updates…") { Task { await updater.check() } }
+        Button("Check for Updates…") {
+            UserDefaults.standard.set("updates", forKey: "settingsTab")
+            openSettings()
+            NSApp.activate()
+            Task { await updater.check() }
+        }
     }
 }

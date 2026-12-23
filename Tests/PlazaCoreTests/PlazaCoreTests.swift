@@ -140,6 +140,48 @@ final class PlazaCoreTests: XCTestCase {
 }
 
 /// Answers with the status named by the path; `/page` is an HTML page.
+private final class VimeoStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil,
+                                                              headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+final class VimeoTests: XCTestCase {
+    private var vimeo: Vimeo {
+        let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [VimeoStub.self]
+        return Vimeo(net: Net(configuration: c))
+    }
+
+    func testRefusedTokenIsNamed() async {
+        do { _ = try await vimeo.accountName(token: "x"); XCTFail("should refuse") }
+        catch Vimeo.Problem.badToken {} catch { XCTFail("\(error)") }
+    }
+
+    func testListsReadWrappedAndUnlistedVideos() throws {
+        let j = try JSONValue.parse(Data(#"{"data":[{"clip":{"uri":"/videos/5","name":"A","duration":60,"user":{"name":"U"}}},{"uri":"/videos/6:ab12","name":"B"}]}"#.utf8))
+        let items = Vimeo.items(j)
+        XCTAssertEqual(items.map(\.sourceID), ["5", "6:ab12"])
+        XCTAssertEqual(items[0].creator, "U")
+        let u = try XCTUnwrap(Vimeo.embedURL("6:ab12", startAt: 42)?.absoluteString)
+        XCTAssertTrue(u.hasPrefix("https://player.vimeo.com/video/6?h=ab12&"))
+        XCTAssertTrue(u.hasSuffix("#t=42s"))
+        for bad in ["", "../x", "6:a\"b", "6:a/b"] { XCTAssertNil(Vimeo.embedURL(bad), bad) }
+    }
+
+    func testSafariImportNeedsASignIn() {
+        func line(_ d: String, _ n: String) -> String { [d, "TRUE", "/", "TRUE", "0", n, "x"].joined(separator: "\t") }
+        XCTAssertTrue(YtDlp.isSignedInJar("# Netscape\n" + line("#HttpOnly_.youtube.com", "LOGIN_INFO")))
+        XCTAssertFalse(YtDlp.isSignedInJar("# Netscape\n" + line(".youtube.com", "VISITOR_INFO1_LIVE")))
+        XCTAssertFalse(YtDlp.isSignedInJar(""))
+    }
+}
+
 private final class NetStub: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

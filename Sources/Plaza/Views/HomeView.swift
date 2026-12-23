@@ -14,11 +14,16 @@ struct HomeView: View {
                 Shelf(title: "Subscriptions", trailing: quebecNote) {
                     ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
                 }
+                if !model.vimeoFeed.isEmpty {
+                    Shelf(title: "Vimeo") {
+                        ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }
+                    }
+                }
                 Shelf(title: "Patreon · Substack · PBS · Supercast") {
                     ForEach(DemoLibrary.paidCreators, id: \.name) { CreatorTile(source: $0.source, name: $0.name, width: model.cardWidth) }
                 }
                 Shelf(title: "Watch later") {
-                    ForEach(model.savedForLater + model.watchLater.filter { !model.savedForLater.contains($0) }) {
+                    ForEach(model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }) {
                         CardView(item: $0, width: model.cardWidth)
                     }
                 }

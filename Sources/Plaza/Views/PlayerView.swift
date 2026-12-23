@@ -24,7 +24,7 @@ final class PlayerModel {
         do {
             let engine = try await YtDlp.current()
             let jar = FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path) ? YtDlp.youtubeJar : nil
-            async let segs = SponsorBlock().segments(for: item.sourceID)
+            async let segs = SponsorBlock().segments(for: item.sourceID, categories: SkipSettings.categories)
             // Anonymous first: signed-in requests only get split streams AVPlayer can't play (2026-12-06 finding).
             // The cookie jar is the fallback for sign-in-only videos (age-gate, members, bot check).
             var r: YtDlp.Resolved
@@ -103,7 +103,7 @@ struct PlayerScreen: View {
                 VStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(Theme.accent)
                     Text(why).font(Theme.body(14)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 520)
-                    PillButton(title: "Open on YouTube", symbol: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
+                    PillButton(title: "Open on \(item.source.displayName)", symbol: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
                 }
             case .playing: EmptyView()
             }
@@ -112,7 +112,7 @@ struct PlayerScreen: View {
                     RoundIcon(symbol: "chevron.left", size: 44) { close() }.help("Back")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pm.title).font(Theme.display(14)).foregroundStyle(Theme.text).lineLimit(1)
-                        Text("\(pm.channel) · YouTube").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                        Text("\(pm.channel) · \(item.source.displayName)").font(Theme.body(12)).foregroundStyle(Theme.muted)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))

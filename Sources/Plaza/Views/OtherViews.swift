@@ -81,7 +81,7 @@ struct RandomTenView: View {
 struct LengthView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let items = (model.watchLater + model.visibleSubscriptions).sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }
+        let items = (model.allWatchLater + model.visibleSubscriptions).sorted { ($0.duration ?? 0) > ($1.duration ?? 0) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 RowTitle(text: "Sized by length")

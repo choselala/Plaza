@@ -60,6 +60,18 @@ final class AppModel {
     /// Previous launch time: uploads newer than this are "new since last open".
     let previousOpen: Date? = UserDefaults.standard.object(forKey: "lastOpen") as? Date
 
+    /// Why the last YouTube refresh failed; nil once one works. Settings → Accounts shows it.
+    var youtubeError: String?
+
+    // Vimeo: its own small cache, so either service can fail without touching the other's shelf.
+    var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache()
+    var vimeoError: String?
+    private var vimeoRefreshing = false
+    var vimeoFeed: [Item] { vimeo?.feed ?? [] }
+    var allWatchLater: [Item] { watchLater + (vimeo?.watchLater ?? []) }
+    /// What Random 10 draws from: YouTube playlists plus Vimeo's likes and Watch Later.
+    private var allPools: [LibrarySnapshot.Pool] { pools + (vimeo?.pools ?? []) }
+
     // Resume
     var spots: [String: PlaybackSpot] = Positions.load()
 
@@ -81,6 +93,33 @@ final class AppModel {
 
     /// Refreshes from YouTube if connected and the cache is older than 30 min (or forced).
     func refresh(force: Bool = false) async {
+        async let v: Void = refreshVimeo(force: force)
+        await refreshYouTube(force: force)
+        await v
+    }
+
+    func refreshVimeo(force: Bool = false) async {
+        guard Secrets.get(.vimeoToken) != nil, !vimeoRefreshing else { return }
+        if !force, let f = vimeo?.fetched, Date().timeIntervalSince(f) < 1800 { return }
+        vimeoRefreshing = true; defer { vimeoRefreshing = false }
+        do {
+            let snap = try await VimeoLibrary.fetch(previous: vimeo)
+            // Removed in Settings while this was running: don't bring it back.
+            guard Secrets.get(.vimeoToken) != nil else { return }
+            VimeoLibrary.save(snap)
+            withAnimation(.easeInOut(duration: 0.4)) { vimeo = snap }
+            vimeoError = snap.problem
+        } catch { vimeoError = Redact.text(error.localizedDescription) }
+    }
+
+    func forgetVimeo() {
+        Secrets.remove(.vimeoToken)
+        VimeoLibrary.clearCache()
+        withAnimation { vimeo = nil }
+        vimeoError = nil
+    }
+
+    func refreshYouTube(force: Bool = false) async {
         guard LiveLibrary.isConnected, !refreshing else { return }
         if !force, let f = lastFetched, Date().timeIntervalSince(f) < 1800 { return }
         refreshing = true; defer { refreshing = false }
@@ -89,14 +128,16 @@ final class AppModel {
             LiveLibrary.save(snap)
             withAnimation(.easeInOut(duration: 0.4)) { apply(snap) }
             libraryNote = ""
+            youtubeError = nil
         } catch {
+            youtubeError = Redact.text(error.localizedDescription)
             libraryNote = "YouTube refresh failed: \(Redact.text(error.localizedDescription))"
         }
     }
 
     /// One random item from each of ten random playlists (Random 10 rule), skipping ignored ones.
     func pickRandomTen() {
-        let usable = pools.filter { !ignoredPlaylists.contains($0.title) && !$0.items.isEmpty }.shuffled()
+        let usable = allPools.filter { !ignoredPlaylists.contains($0.title) && !$0.items.isEmpty }.shuffled()
         let picks = usable.prefix(10).compactMap { $0.items.randomElement() }
         if !picks.isEmpty { randomTen = picks }
     }
@@ -104,7 +145,7 @@ final class AppModel {
     func reroll(_ item: Item) {
         guard let i = randomTen.firstIndex(of: item) else { return }
         let used = Set(randomTen.compactMap { $0.playlists.first })
-        let candidates = pools.filter { !ignoredPlaylists.contains($0.title) && (!used.contains($0.title) || $0.title == item.playlists.first) }
+        let candidates = allPools.filter { !ignoredPlaylists.contains($0.title) && (!used.contains($0.title) || $0.title == item.playlists.first) }
         if let p = candidates.randomElement(), let pick = p.items.randomElement() { randomTen[i] = pick }
     }
 

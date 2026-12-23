@@ -6,6 +6,7 @@ Plaza is a personal macOS app used by one person (its author) on his own Macs.
   (`youtube.readonly`), only to show them in the app.
 - Everything stays on the Mac: no server, no analytics, no data is sent anywhere except to the services
   themselves (YouTube, Vimeo, Substack, Patreon, PBS, Supercast).
+- Settings shows each service's logo, fetched once from DuckDuckGo's icon service. Only the service's domain is sent.
 - Tokens are kept in the macOS Keychain on that Mac. Nothing is shared with third parties.
 - To revoke access: https://myaccount.google.com/permissions
 
