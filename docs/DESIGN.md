@@ -27,7 +27,7 @@ The same values live in code: `Sources/PlazaCore/Design/Tokens.swift`. Bundle bo
 | Screen | Frame |
 | --- | --- |
 | Home (shelves + New since last open + Continue bar) | `#artboard-H01-Home` |
-| Genres (stacks by YouTube category/tags) | `#artboard-H02-Genre-stacks` |
+| Topics (was Genres; symbols over a grid, decision 30) | `#artboard-H02-Genre-stacks` |
 | Random 10 (turntable) | `#artboard-L03-Turntable` |
 | Creators (wall, merged, paid star) | `#artboard-L04-Creator-wall` |
 | By length (bento) | `#artboard-L06-Bento-by-length` |

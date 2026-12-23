@@ -79,12 +79,22 @@ private struct CreatorTile: View {
     }
 }
 
+/// Their logo, else a clear face from their videos, else initials.
 struct CreatorPicture: View {
+    @Environment(AppModel.self) private var model
     let creator: Creator
     let size: CGFloat
     var body: some View {
-        Thumbnail(url: creator.picture ?? (creator.new.first ?? creator.saved.first)?.thumbnail)
-            .frame(width: size, height: size).clipShape(Circle())
+        Group {
+            if let u = creator.picture ?? model.faces[creator.id] { Thumbnail(url: u) } else {
+                ZStack {
+                    Circle().fill(Theme.card)
+                    Text(creator.name.split(separator: " ").filter { $0.lowercased() != "the" }.prefix(2).compactMap(\.first).map(String.init).joined().uppercased())
+                        .font(.system(size: size * 0.32, weight: .semibold)).foregroundStyle(Theme.muted)
+                }
+            }
+        }
+        .frame(width: size, height: size).clipShape(Circle())
     }
 }
 

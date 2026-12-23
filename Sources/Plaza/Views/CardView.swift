@@ -59,6 +59,7 @@ struct CardView: View {
             } else if Creators.sources.contains(item.source), !item.creator.isEmpty {
                 Button("Add “\(item.creator)” to Creators", systemImage: "person.crop.circle.badge.plus") { model.addCreator(item) }
             }
+            TopicMenu(item: item)
             Divider()
             if let u = item.pageURL {
                 Button("Copy link", systemImage: "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }

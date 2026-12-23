@@ -1,21 +1,24 @@
 import Foundation
 
-/// What Adam decided about creators, the same on every Mac. Each decision is its own small file in iCloud Drive that is never edited, so
+/// What Adam decided about creators and topics, the same on every Mac. Each decision is its own small file in iCloud Drive that is never edited, so
 /// two Macs can't get in each other's way; the state is all of them read in order.
 public struct CreatorChoices: Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case favourite, hidden, added, joined }
+    public enum Kind: String, Codable, Sendable { case favourite, hidden, added, joined, topic, creatorTopic, leftOut }
     public struct Event: Codable, Equatable, Sendable {
         public var clock: Int64         // milliseconds, always later than any event this Mac had seen
         public var device: String
         public var kind: Kind
         public var creator: String
-        public var value: String        // "1", "0", or for `joined` the creator it belongs to ("" = on its own again)
+        /// "1", "0", or for `joined` the creator it belongs to ("" = on its own again). For `topic` (`creator` is a video's
+        /// `TopicSort.key`) and `creatorTopic`: topics with commas, "-" for none, "" to let the model decide. `leftOut`: a playlist's title.
+        public var value: String
         public init(clock: Int64, device: String, kind: Kind, creator: String, value: String) {
             self.clock = clock; self.device = device; self.kind = kind; self.creator = creator; self.value = value
         }
     }
     public private(set) var favourites: Set<String> = [], hidden: Set<String> = [], added: Set<String> = []
     public private(set) var joined: [String: String] = [:]
+    public private(set) var topics: [String: [String]] = [:], creatorTopics: [String: [String]] = [:], leftOut: Set<String> = []
     public private(set) var clock: Int64 = 0
 
     public init(_ events: [Event] = []) {
@@ -25,7 +28,11 @@ public struct CreatorChoices: Equatable, Sendable {
     public mutating func apply(_ e: Event) {
         clock = max(clock, e.clock)
         func set(_ s: inout Set<String>) { if e.value == "1" { s.insert(e.creator) } else { s.remove(e.creator) } }
+        let list = e.value.isEmpty ? nil : e.value.split(separator: ",").map(String.init).filter { $0 != "-" }
         switch e.kind {
+        case .topic: topics[e.creator] = list
+        case .creatorTopic: creatorTopics[e.creator] = list
+        case .leftOut: set(&leftOut)
         case .favourite: set(&favourites)
         case .hidden: set(&hidden)
         case .added: set(&added)

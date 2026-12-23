@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A row on Home. The shelf and its full page both read it from here.
 enum HomeRow: Hashable {
-    case subscriptions, watchLater, source(Source)
+    case subscriptions, watchLater, source(Source), playlist(String)
 
     var logo: Source { if case .source(let s) = self { return s }; return .youtube }
     var title: String? {
@@ -11,12 +11,14 @@ enum HomeRow: Hashable {
         case .subscriptions: return "Subscriptions"
         case .watchLater: return "Watch Later"
         case .source: return nil            // the logo says it
+        case .playlist(let t): return t
         }
     }
     @MainActor func items(_ m: AppModel) -> [Item] {
         switch self {
         case .subscriptions: return m.visibleSubscriptions
         case .watchLater: return m.savedForLater + m.allWatchLater.filter { !m.savedForLater.contains($0) }
+        case .playlist(let t): return m.pools.first { $0.title == t }?.items ?? []
         case .source(.vimeo): return m.vimeoFeed
         case .source(let s): return m.members[s]?.items ?? []
         }

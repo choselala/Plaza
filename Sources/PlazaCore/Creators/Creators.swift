@@ -100,7 +100,7 @@ public enum Creators {
             let saved = d.saved.filter { !have.contains($0.id) && seen.insert($0.id).inserted }.sorted(by: newer)
             let all = d.new + d.saved
             return Creator(id: id, name: d.names.min { ($0.count, $0) < ($1.count, $1) } ?? id,
-                           picture: d.picture ?? d.names.lazy.compactMap { pictures[$0] }.first ?? d.channels.lazy.compactMap { pictures[$0] }.first,
+                           picture: d.picture ?? d.names.lazy.compactMap { pictures[$0] }.first ?? d.channels.lazy.compactMap { pictures[$0] }.first ?? cover(d.new),
                            new: new, saved: saved, sources: Source.allCases.filter { s in all.contains { $0.source == s } || (s == .youtube && !d.channels.isEmpty) },
                            channelIDs: d.channels, names: d.names, favourite: choices.favourites.contains(id))
         }
@@ -115,6 +115,12 @@ public enum Creators {
 
     /// The same episode on two platforms: the same title, or as good as equally long and
     /// either out within a day and a half of each other or with most of the title's words in common ("#25 …, ep. 1" and "…, pt. 1").
+    /// The picture several episodes share is the show's cover.
+    static func cover(_ items: [Item]) -> URL? {
+        let n = items.reduce(into: [URL: Int]()) { if $1.source == .podcasts, let u = $1.thumbnail { $0[u, default: 0] += 1 } }
+        return n.filter { $0.value > 1 }.max { ($0.value, $1.key.absoluteString) < ($1.value, $0.key.absoluteString) }?.key
+    }
+
     /// The paid copy stays, then the one with a picture.
     static func once(_ items: [Item]) -> [Item] {
         func better(_ a: Item, _ b: Item) -> Bool {

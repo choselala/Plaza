@@ -1,16 +1,17 @@
+import AdonisKit
 import SwiftUI
 import Observation
 import PlazaCore
 
 enum ViewMode: String, CaseIterable, Identifiable {
-    case home = "Home", creators = "Creators", genres = "Genres", length = "By length", music = "Music"
+    case home = "Home", creators = "Creators", topics = "Topics", length = "By length", music = "Music"
     case random = "Random 10", tonight = "Tonight's bill", oneAtATime = "One at a time"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .home: return "rectangle.grid.1x2"
         case .creators: return "person.2"
-        case .genres: return "square.stack"
+        case .topics: return "square.stack"
         case .length: return "square.grid.3x3.middle.filled"
         case .music: return "music.note"
         case .random: return "dice"
@@ -94,14 +95,19 @@ final class AppModel {
             reindex(after: 0)
         } catch { choicesNote = "Couldn't save: \(error.localizedDescription)" }
     }
+    @ObservationIgnored private var topicsRead = false
     private func readChoices() {
         let files = files
         Task {
-            let (events, waiting) = await Task.detached { files.read() }.value
+            let ((events, waiting), topics) = await Task.detached { (files.read(), TopicSort.load(root: files.root)) }.value
+            let news = topics.filter { sorted[$0.key] != $0.value }
+            if !news.isEmpty { sorted.merge(news) { _, n in n } }
             var new = CreatorChoices(events)
             if new.clock < choices.clock { new = choices }      // his newest decision isn't on disk yet
             choicesNote = waiting > 0 ? "\(waiting) not downloaded yet" : "Up to date · \(events.count)"
-            if new != choices { choices = new; reindex(after: 0) }
+            if new != choices || !news.isEmpty { choices = new; reindex(after: 0) }
+            topicsRead = waiting == 0           // a playlist he left out must be known before anything is sent
+            if topicsRead { sortTopics() }
         }
     }
     private func startChoices() {
@@ -124,6 +130,7 @@ final class AppModel {
     }
     /// Pictures of channels he doesn't follow, once each.
     func loadCreatorPictures() async {
+        defer { Task { await findFaces() } }
         let ids = creators.filter { $0.picture == nil }.flatMap { $0.channelIDs.prefix(1) }
         guard !ids.isEmpty, LiveLibrary.isConnected, let found = try? await YouTubeAPI().channelPictures(ids), !found.isEmpty else { return }
         creatorCache.pictures.merge(found) { _, n in n }
@@ -131,7 +138,94 @@ final class AppModel {
         reindex(after: 0)
     }
 
-    /// Rebuilds the search index and the creators off the main thread, a moment after a list changed.
+    /// Faces for creators whose platforms gave no picture.
+    private(set) var faces: [String: URL] = [:]
+    @ObservationIgnored private var looked: Set<String> = []
+    private func findFaces() async {
+        for c in creators where c.picture == nil && looked.insert(c.id).inserted {
+            if let u = await Task.detached(priority: .utility, operation: { await Faces.picture(for: c) }).value { faces[c.id] = u }
+            if Task.isCancelled { return }
+        }
+    }
+
+    // Topics
+    private(set) var topicPages: [String: TopicSort.Page] = [:]
+    var topic = UserDefaults.standard.string(forKey: "topic") ?? "3dprinting" { didSet { UserDefaults.standard.set(topic, forKey: "topic") } }
+    var topicSpot: String?
+    private(set) var sorting = false
+    private(set) var topicNote: String?
+    private(set) var toSort = 0
+    var sortOn: Bool = UserDefaults.standard.object(forKey: "sortTopics") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sortOn, forKey: "sortTopics"); if sortOn { sortTopics(now: true) } else { topicNote = nil } }
+    }
+    var sortModel = ModelChoices.known(UserDefaults.standard.string(forKey: "sortModel")) { didSet { UserDefaults.standard.set(sortModel, forKey: "sortModel") } }
+    var sortEffort = UserDefaults.standard.string(forKey: "sortEffort") ?? ModelChoices.effort { didSet { UserDefaults.standard.set(sortEffort, forKey: "sortEffort") } }
+    /// Questions asked this month on this Mac: (month, count).
+    private(set) var asked = UserDefaults.standard.dictionary(forKey: "modelCalls") as? [String: Int] ?? [:]
+    var askedThisMonth: Int { asked[Self.day(7)] ?? 0 }
+    private static func day(_ n: Int) -> String { String(Date().ISO8601Format().prefix(n)) }
+    private func countCall() {
+        let keep = [Self.day(7), Self.day(10)]
+        asked = asked.filter { keep.contains($0.key) }
+        for k in keep { asked[k, default: 0] += 1 }
+        UserDefaults.standard.set(asked, forKey: "modelCalls")
+    }
+    var sortedCount: Int { sorted.count }
+    @ObservationIgnored private var sorted: [String: [String]] = [:]
+    @ObservationIgnored private var waiting: [Item] = []
+    @ObservationIgnored private var nextSort = Date.distantPast
+
+    func showTopic(_ id: String) { topicSpot = nil; topic = id }
+    var topicPlaylists: [String] { pools.map(\.title).filter { !isMusic($0) && $0 != "Watch later" }.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+    var leftOut: [String] { topicPlaylists.filter(choices.leftOut.contains) }
+    func openPlaylist(_ title: String) { mode = .home; open(.playlist(title)) }
+    func topics(of i: Item) -> [String] { Topic.all.map(\.id).filter { t in topicPages[t].map { $0.new.contains(i) || $0.saved.contains(i) } ?? false } }
+    func setTopics(_ i: Item, _ t: [String]) { decide(.topic, TopicSort.key(i), t.isEmpty ? "-" : t.joined(separator: ",")) }
+    func creatorTopics(of i: Item) -> [String] { choices.creatorTopics[choices.home(of: Creators.key(i.creator))] ?? [] }
+    func setCreatorTopics(_ i: Item, _ t: [String]?) {
+        decide(.creatorTopic, choices.home(of: Creators.key(i.creator)), t.map { $0.isEmpty ? "" : $0.joined(separator: ",") } ?? "")
+    }
+
+    /// Asks the model about what has no topic yet: 120 at a time, three questions at once, 80 questions a day at most.
+    func sortTopics(now: Bool = false) {
+        guard sortOn, topicsRead, !sorting, !waiting.isEmpty, now || Date() >= nextSort else { return }
+        let batches = stride(from: 0, to: waiting.count, by: 120).map { Array(waiting[$0..<min($0 + 120, waiting.count)]) }
+            .prefix(max(0, 80 - (asked[Self.day(10)] ?? 0)))
+        guard !batches.isEmpty else { topicNote = "\(waiting.count) left for tomorrow"; return }
+        sorting = true; topicNote = "Sorting \(waiting.count)"
+        nextSort = Date().addingTimeInterval(600)
+        sortQueue = Array(batches); sortProblem = nil
+        Task {
+            async let a: Void = sortWorker()
+            async let b: Void = sortWorker()
+            async let c: Void = sortWorker()
+            _ = await (a, b, c)
+            sorting = false
+            topicNote = sortProblem
+            if sortProblem != nil { nextSort = Date().addingTimeInterval(1800) }
+            reindex(after: 0)
+        }
+    }
+    @ObservationIgnored private var sortQueue: [[Item]] = []
+    @ObservationIgnored private var sortProblem: String?
+    private func sortWorker() async {
+        while sortProblem == nil, sortOn, !sortQueue.isEmpty {
+            let b = sortQueue.removeFirst()
+            countCall()
+            do {
+                let t = TopicSort.parse(try await ModelRunner.ask(TopicSort.prompt(b), schema: TopicSort.schema, model: sortModel, effort: sortEffort), b)
+                guard !t.isEmpty else { throw ModelRunner.Problem.failed("Unreadable answer") }
+                sorted.merge(t) { _, n in n }
+                try TopicSort.save(t, root: files.root, device: files.device)
+                reindex(after: 0)
+            } catch {
+                sortProblem = Redact.text(error.localizedDescription)
+                AppLog.error("topics", "Sorting failed: \(sortProblem!)")
+            }
+        }
+    }
+
+    /// Rebuilds the search index, the creators and the topics off the main thread, a moment after a list changed.
     private func reindex(after ms: Int = 100) {
         indexing?.cancel()
         indexing = Task {
@@ -144,15 +238,22 @@ final class AppModel {
             let posts = subscriptions + moreUploads + [Source.patreon, .substack, .podcasts].flatMap { members[$0]?.items ?? [] }
             let followed = channels.map { Creators.Followed(name: $0.title, channelID: $0.id, picture: $0.picture) }
             let pictures = members.values.reduce(into: creatorCache.pictures) { $0.merge($1.pictures ?? [:]) { a, _ in a } }
-            let (new, people) = await Task.detached(priority: .userInitiated) {
+            let fresh = posts + (members[.pbs]?.items ?? []) + vimeoFeed + pages.values.flatMap { $0 }
+            let mine = pools.filter { !isMusic($0.title) && $0.title != "Watch later" }.map { (title: $0.title, items: $0.items) }, sorted = sorted
+            let (new, people, shelves) = await Task.detached(priority: .userInitiated) {
                 (SearchIndex(all + pages.values.flatMap { $0 }),
-                 Creators.build(followed: followed, posts: posts, playlists: lists, more: pages, pictures: pictures, choices: choices))
+                 Creators.build(followed: followed, posts: posts, playlists: lists, more: pages, pictures: pictures, choices: choices),
+                 TopicSort.shelves(new: fresh, playlists: mine, sorted: sorted, choices: choices))
             }.value
             guard !Task.isCancelled else { return }
             if people != creators {
                 keyHome = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 withAnimation(.easeInOut(duration: 0.25)) { creators = people }
             }
+            if shelves.pages != topicPages { topicPages = shelves.pages }
+            waiting = shelves.waiting; toSort = waiting.count
+            if sorting { topicNote = "Sorting \(toSort)" }
+            if topicsRead, isLive || !members.isEmpty { sortTopics() }
             index = new
             if searching { results = new.search(query) }
         }
