@@ -57,6 +57,8 @@ struct ContentView: View {
                 VimeoPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing, item.source == .pbs {
                 PBSPlayerScreen(item: item).id(item.id).transition(.opacity)
+            } else if let item = model.playing, item.source == .kanopy {
+                KanopyPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing {
                 PlayerScreen(item: item).id(item.id).transition(.opacity)       // no top bar, no Québec flag during playback
             } else if let s = model.site, let session = SiteSession.of(s) {

@@ -26,8 +26,7 @@ final class SiteSession {
                                       signIn: "https://substack.com/sign-in")
     static let pbs = SiteSession(.pbs, id: "6B0B6B0E-3C1D-4E55-9C0A-504253504201", origin: "https://www.pbs.org",
                                  signIn: "https://account.pbs.org/accounts/")
-    /// Only its own site inside Plaza (`SiteScreen`): Kanopy's terms rule out automated reading, and every play spends a
-    /// ticket, so Plaza never asks it for lists and never starts a film.
+    /// Asked as little as possible (decision 25): Adam's own two lists a few times a day, and his tickets when he opens a film.
     static let kanopy = SiteSession(.kanopy, id: "6B0B6B0E-3C1D-4E55-9C0A-4B414E4F5001", origin: "https://www.kanopy.com",
                                     signIn: "https://www.kanopy.com/en/banq/login")      // Adam's library, BAnQ
     static func of(_ s: Source) -> SiteSession? {
@@ -73,9 +72,9 @@ final class SiteSession {
         guard url.scheme == "https", url.host == origin.host else { throw Problem.unreadable(name) }
         let view = try await ready()
         let answer = try await view.callAsyncJavaScript(
-            "const r = await fetch(u, {credentials: 'include', headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(20000)});"
+            source == .kanopy ? Self.kanopyAsk : "const r = await fetch(u, {credentials: 'include', headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(20000)});"
             + "return {status: r.status, type: r.headers.get('content-type') || '', body: await r.text()};",
-            arguments: ["u": url.absoluteString], in: nil, contentWorld: .defaultClient) as? [String: Any]
+            arguments: ["u": url.absoluteString, "me": Kanopy.me, "version": Kanopy.siteVersion, "hello": Kanopy.handshakeURL.absoluteString], in: nil, contentWorld: .defaultClient) as? [String: Any]
         guard let answer, let status = answer["status"] as? Int, let body = answer["body"] as? String else { throw Problem.unreadable(name) }
         // PBS labels its JSON as plain text, so a 200 is judged by whether it reads as JSON.
         let isJSON = (answer["type"] as? String ?? "").contains("json")
@@ -86,14 +85,36 @@ final class SiteSession {
         return j
     }
 
+    /// Kanopy wants the token from its own cookie in a header, as its site sends it. The token stays inside this page: Plaza
+    /// never sees or keeps it. An expired one is renewed the way the site does it, once.
+    private static let kanopyAsk = """
+    const cookie = n => { const c = document.cookie.split("; ").find(c => c.startsWith(n + "=")); return c ? decodeURIComponent(c.slice(n.length + 1)) : ""; };
+    const out = {status: 401, type: "application/json", body: "{}"};
+    const uid = cookie("uid");
+    if (!/^[0-9]+$/.test(uid)) return out;
+    const get = (a, t) => fetch(a, {credentials: "include", headers: {Accept: "application/json", "X-Version": version, Authorization: "Bearer " + t}, signal: AbortSignal.timeout(20000)});
+    const address = u.replace(me, uid);
+    let r = await get(address, window.plazaToken || cookie("kapi_token"));
+    if (r.status === 401) {
+      const h = await get(hello, cookie("kapi_token"));
+      const j = h.ok ? await h.json() : {};
+      if (String(j.userId) !== uid) return out;
+      window.plazaToken = j.jwt;
+      r = await get(address, j.jwt);
+    }
+    return {status: r.status, type: r.headers.get("content-type") || "", body: await r.text()};
+    """
+
     private func ready() async throws -> WKWebView {
         if let page { return page }
         let c = WKWebViewConfiguration()
         c.websiteDataStore = store
+        if source == .kanopy { c.applicationNameForUserAgent = PBSBlocker.browserName }
         let v = WKWebView(frame: .init(x: 0, y: 0, width: 400, height: 300), configuration: c)
         let w = PageWaiter()
         v.navigationDelegate = w; waiter = w
-        try await w.load(v, origin.appendingPathComponent("robots.txt"))
+        // Kanopy answers every address with its whole site, so there an empty page stands in.
+        try await w.load(v, origin.appendingPathComponent("robots.txt"), empty: source == .kanopy)
         guard v.url?.host == origin.host else { throw Problem.check(source.displayName) }
         page = v
         return v
@@ -113,10 +134,13 @@ final class SiteSession {
 @MainActor
 private final class PageWaiter: NSObject, WKNavigationDelegate {
     private var done: CheckedContinuation<Void, Error>?
-    func load(_ v: WKWebView, _ u: URL) async throws {
+    func load(_ v: WKWebView, _ u: URL, empty: Bool = false) async throws {
         let limit = Task { try await Task.sleep(for: .seconds(20)); finish(URLError(.timedOut)) }
         defer { limit.cancel() }
-        try await withCheckedThrowingContinuation { c in done = c; v.load(URLRequest(url: u)) }
+        try await withCheckedThrowingContinuation { c in 
+            done = c
+            if empty { v.loadHTMLString("<!DOCTYPE html><title></title>", baseURL: u) } else { v.load(URLRequest(url: u)) }
+        }
     }
     private func finish(_ e: Error?) {
         guard let c = done else { return }

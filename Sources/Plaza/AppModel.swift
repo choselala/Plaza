@@ -107,7 +107,7 @@ final class AppModel {
     private var vimeoRefreshing = false
     var vimeoFeed: [Item] { vimeo?.feed ?? [] }
 
-    // Patreon, Substack, PBS and Podcasts, each with its own cache and its own error.
+    // Patreon, Substack, PBS, Podcasts and Kanopy, each with its own cache and its own error.
     var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches()
     var memberErrors: [Source: String] = [:]
     private var memberBusy: Set<Source> = []
@@ -143,8 +143,9 @@ final class AppModel {
         async let s: Void = refreshMember(.substack, force: force)
         async let c: Void = refreshMember(.podcasts, force: force)
         async let b: Void = refreshMember(.pbs, force: force)
+        async let k: Void = refreshMember(.kanopy, force: force)
         await refreshYouTube(force: force)
-        _ = await (v, p, s, c, b)
+        _ = await (v, p, s, c, b, k)
     }
 
     func refreshVimeo(force: Bool = false) async {
@@ -161,10 +162,10 @@ final class AppModel {
         } catch { vimeoError = Redact.text(error.localizedDescription) }
     }
 
-    /// At most hourly (audit: feeds and Substack watch for frequent polling). Podcasts is a file on this Mac.
-    func refreshMember(_ s: Source, force: Bool = false) async {
+    /// At most hourly (audit: feeds and Substack watch for frequent polling); Kanopy every 6 hours. Podcasts is a file on this Mac.
+    func refreshMember(_ s: Source, force: Bool = false, olderThan: TimeInterval? = nil) async {
         guard MemberLibrary.isConnected(s), !memberBusy.contains(s) else { return }
-        if !force, let f = members[s]?.fetched, Date().timeIntervalSince(f) < (s == .podcasts ? 60 : 3600) { return }
+        if !force, let f = members[s]?.fetched, Date().timeIntervalSince(f) < (olderThan ?? (s == .podcasts ? 60 : s == .kanopy ? 6 * 3600 : 3600)) { return }
         memberBusy.insert(s); defer { memberBusy.remove(s) }
         do {
             let snap = try await MemberLibrary.fetch(s, old: members[s])
@@ -266,8 +267,9 @@ final class AppModel {
     /// The row or playlist the current item was started from, for the back and next buttons.
     private var queue: [Item] = []
     private var queueIndex = 0
+    /// A Kanopy film has no neighbours: Next would lead to another ticket.
     func play(_ i: Item, in list: [Item] = []) {
-        let lists = [list, subscriptions, allWatchLater] + pools.map(\.items) + Source.allCases.compactMap { members[$0]?.items }
+        let lists = [list, subscriptions, allWatchLater] + pools.map(\.items) + Source.allCases.filter { $0 != .kanopy }.compactMap { members[$0]?.items }
         queue = lists.first { $0.contains(i) } ?? [i]
         queueIndex = queue.firstIndex(of: i) ?? 0
         watched.insert(i.id); playing = i

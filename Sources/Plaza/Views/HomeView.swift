@@ -6,7 +6,7 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
 
-    private var unconnected: [Source] { MemberLibrary.sources.filter { $0 != .pbs && model.members[$0] == nil } }
+    private var unconnected: [Source] { MemberLibrary.sources.filter { !$0.usesSitePlayer && model.members[$0] == nil } }
     private func openAccounts() {
         UserDefaults.standard.set("accounts", forKey: "settingsTab")
         openSettings()
@@ -30,21 +30,21 @@ struct HomeView: View {
                         ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, model.vimeoFeed)
                     }
                 }
-                ForEach(MemberLibrary.sources.filter { $0 != .pbs }, id: \.self) { s in
+                ForEach(MemberLibrary.sources.filter { !$0.usesSitePlayer }, id: \.self) { s in
                     if let items = model.members[s]?.items, !items.isEmpty {
                         Shelf(logo: s) {
                             ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, items)
                         }
                     }
                 }
-                Shelf(logo: .pbs) {
-                    SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
-                        if SiteSession.pbs.isConnected { model.site = .pbs } else { openAccounts() }
+                ForEach([Source.pbs, .kanopy], id: \.self) { s in
+                    let on = MemberLibrary.isConnected(s)
+                    Shelf(logo: s) {
+                        SourceTile(source: s, note: on ? "Browse \(s == .pbs ? "PBS" : s.displayName)" : "Sign in", width: model.cardWidth) {
+                            if on { model.site = s } else { openAccounts() }
+                        }
+                        ForEach((model.members[s]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
                     }
-                    ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
-                }
-                Shelf(logo: .kanopy) {
-                    SourceTile(source: .kanopy, note: "Browse Kanopy", width: model.cardWidth) { model.site = .kanopy }
                 }
                 if !unconnected.isEmpty {
                     Shelf(title: "Not connected yet") {

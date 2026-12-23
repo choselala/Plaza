@@ -29,7 +29,7 @@ enum PBSBlocker {
 struct PBSPlayerScreen: View {
     @Environment(AppModel.self) private var app
     let item: Item
-    @State private var pm = PBSPlayerModel()
+    @State private var pm = SitePlayerModel()
     @State private var rules: WKContentRuleList?
     @State private var opened = false
 
@@ -72,8 +72,9 @@ struct PBSPlayerScreen: View {
     private func save() { if pm.position > 0 { app.record(item, position: pm.position, duration: pm.duration) } }
 }
 
+/// Follows a site's own player: PBS's or Kanopy's.
 @MainActor @Observable
-final class PBSPlayerModel: Playback {
+final class SitePlayerModel: Playback {
     var playing = false
     var isPlaying = false
     var started: Bool { playing }
@@ -85,7 +86,7 @@ final class PBSPlayerModel: Playback {
     var position: Double = 0
     var duration: Double = 0
     var problem: String?
-    /// Runs one of Plaza's functions in PBS's player.
+    /// Runs one of Plaza's functions in the site's player.
     var command: ((String) -> Void)?
 
     func toggle() { command?("plazaToggle()") }
@@ -102,7 +103,7 @@ private struct PBSWebView: NSViewRepresentable {
     let startAt: Double?
     let gain: Double
     let rules: WKContentRuleList?
-    let model: PBSPlayerModel
+    let model: SitePlayerModel
 
     func makeCoordinator() -> Coordinator { Coordinator(page, model) }
 
@@ -183,11 +184,11 @@ private struct PBSWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         let page: URL
-        let model: PBSPlayerModel
+        let model: SitePlayerModel
         var gain = 1.0
         private var player: WKFrameInfo?
         private var applied: Double?
-        init(_ p: URL, _ m: PBSPlayerModel) { page = p; model = m }
+        init(_ p: URL, _ m: SitePlayerModel) { page = p; model = m }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.securityOrigin.host == "player.pbs.org", let m = message.body as? [String: Any], !model.ended else { return }
