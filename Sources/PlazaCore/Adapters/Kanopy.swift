@@ -70,8 +70,8 @@ public enum Kanopy {
         }
         return out
     }
-    /// Another page after this one? Home shows 60, so My List is read four pages deep at most.
-    public static func hasMore(_ j: JSONValue, page: Int) -> Bool { (j["list"]?.array?.count ?? 0) >= perPage && page < 3 }
+    /// Another page after this one? My List is read whole, up to 300 titles.
+    public static func hasMore(_ j: JSONValue, page: Int) -> Bool { (j["list"]?.array?.count ?? 0) >= perPage && page < 19 }
 
     /// True only when the answer plainly says he can still watch this film without a new ticket.
     public static func hasAccess(_ j: JSONValue) -> Bool {

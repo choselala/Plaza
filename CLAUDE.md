@@ -82,6 +82,11 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.6.0. Every row on Home opens as a full page.** `Views/RowPage.swift`: `HomeRow` says which items a row holds (the shelf and the page
+  both use it), `AppModel.row` is the open one, `rowSpot` the card at the top, so the page is where it was after a video. YouTube tiles there
+  swap in `maxresdefault.jpg`; when a video has none YouTube sends a grey picture with a 404, so the status is checked. Kanopy's My List is now read
+  whole (up to 300; the shelf still shows 60). 33 tests. Checked on the m4 in a separate copy with cached lists: heading click, scrolling, a PBS video and back,
+  Esc, back button, narrow window, empty Watch Later. Not checked: a filled Watch Later, Kanopy's longer list, the M5.
 - **2026-12-23 (m4): 0.5.0. Kanopy like the other sources.** Settings → Accounts → Kanopy has Sign In…, Test and Sign Out; Continue Watching and My List are
   cards on Home (every 6 hours, ⌘R, or after a film). `Adapters/Kanopy.swift` reads the answers of `www.kanopy.com/kapi`; `SiteSession.kanopyAsk` sends the
   token from the site's own cookie inside the hidden page, so Swift never sees it. `X-Version` (`Kanopy.siteVersion`) is required: if every

@@ -21,7 +21,7 @@ struct TopBar: View {
                         Rectangle().fill(Theme.line).frame(width: 1, height: 22).padding(.horizontal, 4)
                     }
                     ViewSwitchButton(mode: m, active: model.mode == m) {
-                        withAnimation(.spring(duration: 0.35)) { model.mode = m }
+                        withAnimation(.spring(duration: 0.35)) { model.mode = m; model.row = nil }
                     }
                 }
             }

@@ -47,6 +47,10 @@ Wordmark PLAZA (Michroma) with the version under it · one pill holding eight vi
 Tonight's bill, One at a time; active shows its name) · volume fader (also top right over a playing video) · Québec flag toggle · B/W toggle · update button (always there: check; green 5 s = up
 to date; maroon pulsing = install; blue = restart).
 
+## Row page (decision 26)
+A row's logo and title on Home are a button (small chevron). It opens the whole list under the top bar: back button, logo, title, count, then a grid
+of tiles about half as big again as Home's, scrolling down. Esc: video → list → Home.
+
 ## Changes from the audit to apply to the screens
 - P04: the amber "Use Touch ID" button becomes a one-line hint: "Right-click the field, then AutoFill > Passwords".
   For YouTube the fix panel shows two buttons instead: "Open Safari to sign in" and "Recheck".

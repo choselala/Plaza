@@ -32,6 +32,11 @@ final class AppModel {
     /// A source's own site on screen (PBS, Kanopy), and a page to open there instead of its first one.
     var site: Source?
     var sitePage: URL?
+    /// The row of Home shown as a full page, and the card at its top, so coming back from a video finds the same place.
+    var row: HomeRow?
+    var rowSpot: String?
+    func open(_ r: HomeRow) { rowSpot = nil; withAnimation(.easeInOut(duration: 0.25)) { row = r } }
+    func closeRow() { withAnimation(.easeInOut(duration: 0.25)) { row = nil } }
 
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {

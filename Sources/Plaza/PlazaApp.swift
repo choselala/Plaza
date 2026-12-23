@@ -68,7 +68,12 @@ struct ContentView: View {
                     TopBar()
                     Group {
                         switch model.mode {
-                        case .home: HomeView()
+                        case .home:
+                            ZStack {
+                                // Home stays underneath, so Back finds it where it was.
+                                HomeView().opacity(model.row == nil ? 1 : 0).allowsHitTesting(model.row == nil).accessibilityHidden(model.row != nil)
+                                if let r = model.row { RowPage(row: r).id(r).transition(.opacity) }
+                            }
                         case .random: RandomTenView()
                         case .length: LengthView()
                         case .music: MusicView()
