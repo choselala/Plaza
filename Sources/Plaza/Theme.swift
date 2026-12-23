@@ -52,6 +52,16 @@ struct RowTitle: View {
     }
 }
 
+/// Apple draws the music emoji in dark grey, which disappears on Plaza's background: `light` turns it pale.
+struct EmojiIcon: View {
+    let emoji: String
+    var size: CGFloat = 15
+    var light = true
+    var body: some View {
+        if light { Text(emoji).font(.system(size: size)).colorInvert() } else { Text(emoji).font(.system(size: size)) }
+    }
+}
+
 /// The Québec flag, drawn (Apple has no Québec flag emoji).
 struct QuebecFlag: View {
     var on: Bool

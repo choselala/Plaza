@@ -46,7 +46,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - **App (`Sources/Plaza/`):** `PlazaApp` (window + menu-bar mini), `AppModel` (view mode, toggles, triage), `DemoLibrary`
   (reads Adam's real items from `~/Library/Application Support/Plaza/demo.json`, kept out of the public repo; neutral
   placeholders without it; replaced by live sources in milestone 3), `Theme` (colours, fonts,
-  drawn Québec flag), `Updater` (from Crate), `Views/` (TopBar, Home, Card, Player, Random 10, By length, One at a time).
+  drawn Québec flag), `Updater`, `Views/` (TopBar, Home, Music, Card, Player, Random 10, By length, One at a time).
 - **Rules (`rules/`):** `signatures.json` (error text → class + repair), `release.json` (`autoShip` kill switch),
   `quebec-channels.json` (seed list).
 - **Engine (`engine/`):** `approved.json` — written by the m1 canary; apps install only what it names.
@@ -55,16 +55,12 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 ## Conventions shared with Adam's other apps (Crate, Retitle, LAN Detective…)
 - Swift tools 6.2, `.macOS(.v26)`, Swift 5 language mode, one `build.sh` that signs with the Apple Development
   identity when present (`SIGN_ID`, Team ID WM293Z6C4D) so Keychain grants and Full Disk Access survive rebuilds.
-- Updates: copy Crate's `Updater.swift` + `UpdateViews.swift` (the `app-self-update` skill): GitHub Releases,
-  ETag, check-now file `~/Library/Application Support/AppUpdates/check-now`, "Restart to Update" toolbar item.
-  Plaza's repo is **public** (no secrets in it) so the updater needs no token, same as Crate.
+- Updates come from the Mac's own checkout, like Release Feed (decision 18): `Updater` fetches `origin/main` every 5 minutes, and on a click pulls,
+  runs `PLAZA_APP_OUT=build/next ./build.sh` and swaps the result in on restart or quit. `build.sh` stamps `PlazaCommit` and `PlazaRepo`. It only
+  works for a copy built from a clean checkout on `main`. Every non-.md push to main is an update. Version: `Support/Info.plist`, 0.MINOR.PATCH by hand.
 - Settings follow the `mac-settings-layout` skill; copy `SettingsKit.swift` unchanged.
 - Bundle id `com.adamwilcox.plaza` (matches `com.adamwilcox.crate`). Never change it: Keychain items and the Full
   Disk Access grant are tied to it and to the signing identity.
-- **Signing gap to fix before the first release:** Crate's CI releases are ad-hoc signed, which re-prompts Keychain
-  and drops Full Disk Access after every update. Plaza keeps secrets in Keychain and needs Full Disk Access, so
-  Plaza releases must be built and signed on the m1 (self-hosted runner) with the Apple Development identity, not on
-  GitHub's macos-latest. Until then, build locally with `build.sh`.
 
 ## Repo workflow (GitHub is the source of truth)
 - Canonical copy: `~/Developer/Plaza` on m4, m5 and m1; remote `github.com/choselala/Plaza` (public, no secrets).
@@ -86,6 +82,12 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.2.0. Logos on Home, Music tab, update button.** Home rows are headed by `SourceLogo` (YouTube + title; the others logo
+  only); Watch Later is right under Subscriptions. Music (🎵) shows every playlist named "Music …" (`MusicPlaylists`; Playlists menu to
+  add or remove) with a Random button; those lists load up to 300 videos. The round button in the top bar checks (green 5 s = up to date),
+  maroon pulsing = click to install, blue = click to restart. Version under the wordmark. 26 tests; a full update was run in an isolated copy.
+  **Watch Later had emptied itself:** YouTube ended the imported Safari sign-in ("The playlist does not exist"). The last list is now kept and
+  the row shows "Sign in again" → Settings → Accounts → Import from Safari. Not checked: Random playing a video (the copy had no engine), the M5.
 - **2026-12-23 (m4): Apple Podcasts replaces Supercast** (Adam doesn't use Supercast). `Adapters/ApplePodcasts.swift` reads the Podcasts app's
   `MTLibrary.sqlite` from a private copy that is deleted at once: each followed show's latest episode first, then the older ones, 10 per
   show. Needs the Full Disk Access Plaza already has; Settings → Accounts → Apple Podcasts → Connect, once per Mac. Audio addresses are

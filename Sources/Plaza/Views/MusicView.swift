@@ -9,7 +9,7 @@ struct MusicView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
                 HStack(spacing: 14) {
-                    Text("🎵").font(.system(size: 26))
+                    EmojiIcon(emoji: "🎵", size: 26)
                     RowTitle(text: "Music")
                     Text("\(model.musicCount) videos").font(Theme.body(12)).foregroundStyle(Theme.muted)
                     Spacer()

@@ -135,18 +135,23 @@ struct NewStrip: View {
                 }
             }
             .frame(width: 250, alignment: .leading)
-            ForEach(model.newSinceLastOpen) { item in
-                VStack(spacing: 8) {
-                    CardView(item: item, width: 168)
-                    HStack(spacing: 6) {
-                        RoundIcon(symbol: "play.fill", filled: true) { model.play(item) }.help("Watch now")
-                        RoundIcon(symbol: "clock") { model.saveForLater(item) }.help("Save to Watch later")
-                        RoundIcon(symbol: "xmark") { model.dismiss(item) }.help("Dismiss")
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 18) {
+                    ForEach(model.newSinceLastOpen) { item in
+                        VStack(spacing: 8) {
+                            CardView(item: item, width: 168)
+                            HStack(spacing: 6) {
+                                RoundIcon(symbol: "play.fill", filled: true) { model.play(item) }.help("Watch now")
+                                RoundIcon(symbol: "clock") { model.saveForLater(item) }.help("Save to Watch later")
+                                RoundIcon(symbol: "xmark") { model.dismiss(item) }.help("Dismiss")
+                            }
+                        }
+                        .transition(.scale.combined(with: .opacity))
                     }
                 }
-                .transition(.scale.combined(with: .opacity))
+                .padding(.vertical, 4)
             }
-            Spacer(minLength: 0)
+            .scrollIndicators(.never)
         }
         .padding(20)
         .background(Theme.deep, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

@@ -64,7 +64,7 @@ struct ViewSwitchButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let e = mode.emoji { Text(e).font(.system(size: 15)) } else { Image(systemName: mode.symbol).font(.system(size: 15, weight: .medium)) }
+                if let e = mode.emoji { EmojiIcon(emoji: e, light: !active) } else { Image(systemName: mode.symbol).font(.system(size: 15, weight: .medium)) }
                 if active { Text(mode.rawValue).font(Theme.body(13, .bold)).fixedSize() }
             }
             .padding(.horizontal, active ? 16 : 11)
