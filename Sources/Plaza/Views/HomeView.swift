@@ -18,22 +18,27 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 30) {
                 if !model.newSinceLastOpen.isEmpty { NewStrip() }
                 if let spot = model.continueSpot { ContinueBar(spot: spot) }
-                Shelf(title: "Subscriptions", trailing: quebecNote) {
+                Shelf(title: "Subscriptions", logo: .youtube, trailing: quebecNote) {
                     ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }
                 }
+                Shelf(title: "Watch Later", logo: .youtube, trailing: watchLaterNote) {
+                    ForEach(model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }) {
+                        CardView(item: $0, width: model.cardWidth)
+                    }
+                }
                 if !model.vimeoFeed.isEmpty {
-                    Shelf(title: "Vimeo") {
+                    Shelf(logo: .vimeo) {
                         ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }
                     }
                 }
                 ForEach(MemberLibrary.sources.filter { $0 != .pbs }, id: \.self) { s in
                     if let items = model.members[s]?.items, !items.isEmpty {
-                        Shelf(title: s.displayName) {
+                        Shelf(logo: s) {
                             ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }
                         }
                     }
                 }
-                Shelf(title: "PBS") {
+                Shelf(logo: .pbs) {
                     SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
                         if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
                     }
@@ -46,11 +51,6 @@ struct HomeView: View {
                         }
                     }
                 }
-                Shelf(title: "Watch later") {
-                    ForEach(model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }) {
-                        CardView(item: $0, width: model.cardWidth)
-                    }
-                }
                 HStack(spacing: 10) {
                     Image(systemName: "rectangle.grid.3x2").foregroundStyle(Theme.muted)
                     Slider(value: $model.cardWidth, in: 170...360).frame(width: 180).tint(Theme.accent)
@@ -61,6 +61,14 @@ struct HomeView: View {
             .padding(.horizontal, 28).padding(.top, 24)
         }
         .scrollIndicators(.never)
+    }
+
+    /// YouTube ends Plaza's Watch Later sign-in now and then; importing from Safari again fixes it.
+    @ViewBuilder private var watchLaterNote: some View {
+        if let why = model.watchLaterProblem {
+            PillButton(title: why, symbol: "exclamationmark.triangle", action: openAccounts)
+                .help("Settings → Accounts → YouTube → Import from Safari")
+        }
     }
 
     @ViewBuilder private var quebecNote: some View {
@@ -78,17 +86,22 @@ struct HomeView: View {
     }
 }
 
-/// A titled horizontal row.
+/// A horizontal row headed by a logo, a title, or both.
 struct Shelf<Content: View, Trailing: View>: View {
-    let title: String
+    var title: String?
+    var logo: Source?
     var trailing: Trailing
     var content: Content
-    init(title: String, trailing: Trailing, @ViewBuilder content: () -> Content) {
-        self.title = title; self.trailing = trailing; self.content = content()
+    init(title: String? = nil, logo: Source? = nil, trailing: Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title; self.logo = logo; self.trailing = trailing; self.content = content()
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) { RowTitle(text: title); trailing }
+            HStack(spacing: 14) {
+                if let logo { SourceLogo(source: logo) }
+                if let title { RowTitle(text: title) }
+                trailing
+            }
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 18) { content }.padding(.vertical, 4)
             }
@@ -97,7 +110,9 @@ struct Shelf<Content: View, Trailing: View>: View {
     }
 }
 extension Shelf where Trailing == EmptyView {
-    init(title: String, @ViewBuilder content: () -> Content) { self.init(title: title, trailing: EmptyView(), content: content) }
+    init(title: String? = nil, logo: Source? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, logo: logo, trailing: EmptyView(), content: content)
+    }
 }
 
 struct NewStrip: View {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Plaza.app into ./build (same shape as Crate's build.sh).
 #   Local:  ./build.sh  (or double-click build.command) — quits the running copy, rebuilds, reopens.
-#   Release (m1 only, see docs/DECISIONS.md #6):  CI=true ./build.sh  (needs the full git history)
+#   From the app's own updater:  PLAZA_APP_OUT=build/next ./build.sh — builds there; nothing is quit or opened.
 set -euo pipefail
 # Sign with this Mac's Apple Development identity so Keychain items and Full Disk Access survive rebuilds
 # (ad-hoc signatures change with every build). Falls back to ad-hoc when there's no such identity.
@@ -13,7 +13,9 @@ if ! xcode-select -p 2>/dev/null | grep -q Xcode.app && [ -d /Applications/Xcode
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-if [ "${CI:-}" != "true" ] && pgrep -x Plaza >/dev/null; then
+OUT="${PLAZA_APP_OUT:-}"
+
+if [ -z "$OUT" ] && pgrep -x Plaza >/dev/null; then
   echo "▸ Quitting the running Plaza…"
   osascript -e 'quit app "Plaza"' >/dev/null 2>&1 || true
   sleep 1
@@ -24,7 +26,7 @@ echo "▸ Compiling (release)…"
 swift build -c release --product Plaza
 BIN="$(swift build -c release --show-bin-path)"
 
-APP="build/Plaza.app"
+APP="${OUT:-build}/Plaza.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Plaza" "$APP/Contents/MacOS/Plaza"
@@ -35,17 +37,14 @@ if ls Support/Fonts/*.ttf >/dev/null 2>&1; then mkdir -p "$APP/Contents/Resource
 mkdir -p "$APP/Contents/Resources/rules"; cp rules/*.json "$APP/Contents/Resources/rules/"
 cp engine/approved.json "$APP/Contents/Resources/approved.json"
 
-# Build number = commit count, never typed in. A shallow clone would count too few, so a release refuses one.
-# A release's tag ends in this number (v0.1.<n>): the updater compares it with CFBundleVersion.
-if [ "${CI:-}" = "true" ] && [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
-  echo "✗ Release builds need the full git history (git fetch --unshallow)."; exit 1
-fi
+# Version: Support/Info.plist, 0.MINOR.PATCH by hand. Build number = commit count, never typed in.
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 BASE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
-if [ "${CI:-}" = "true" ]; then VERSION="$BASE.$BUILD"; else VERSION="$BASE-dev"; fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
-echo "→ version $VERSION (build $BUILD)"
+# For the updater: which commit this is and which folder to pull and build in.
+/usr/libexec/PlistBuddy -c "Add :PlazaCommit string $(git rev-parse HEAD 2>/dev/null || true)" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :PlazaRepo string $PWD" "$APP/Contents/Info.plist"
+echo "→ version $BASE (build $BUILD)"
 # App icon (from the Adonis repo, icons/final). AppIcon.icns shows on every macOS; compiling AppIcon.icon
 # (needs Xcode 26 or later) adds the glass look with dark and tinted modes. If that step fails, the .icns is used.
 # actool needs full paths: it resolves relative ones against its own background helper's folder.
@@ -65,5 +64,5 @@ if [ -f Support/AppIcon.icns ]; then
 fi
 codesign --force --deep --sign "$SIGN_ID" "$APP" >/dev/null
 
-echo "✓ build/Plaza.app"
-[ "${CI:-}" = "true" ] || open "$APP"
+echo "✓ $APP"
+[ -n "$OUT" ] || open "$APP"

@@ -1,44 +1,61 @@
 import SwiftUI
 import AppKit
 
-/// The shared update button of Adam's apps (Crate's `app-self-update` pattern): nothing while up to date,
-/// an amber up-arrow when a newer release exists (version + notes on hover), "Updating…" while it installs.
-struct UpdateToolbarItem: View {
+/// The round update button beside Québec and B/W. Always there: click to check.
+/// Green tick for 5 s = up to date · pulsing maroon = click to install · blue = click to restart into the new version.
+struct UpdateButton: View {
     @Environment(Updater.self) private var updater
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
+    private struct Look { var symbol: String; var fill: Color?; var pulse = false; var help: String }
+
+    private var look: Look {
         switch updater.phase {
-        case .available:
-            Button { Task { await updater.install(resumeQuery: "") } } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 15, weight: .bold))
-                    .frame(width: 36, height: 36)
-                    .foregroundStyle(Theme.onAccent)
-                    .background(Theme.accent, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help(whatsNew)
-        case .downloading, .installing:
-            ProgressView(value: updater.progress).progressViewStyle(.circular).controlSize(.small)
-                .frame(width: 36, height: 36)
-                .help("A new version is being prepared in the background")
-        case .failed(let why):
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent).frame(width: 36, height: 36)
-                .help("Update problem: \(why)")
-        default:
-            EmptyView()
+        case .idle, .checking:
+            return updater.justConfirmed ? Look(symbol: "checkmark", fill: Theme.color(0x3f8f4f), help: "Up to date · \(updater.versionText)")
+                : Look(symbol: "arrow.triangle.2.circlepath", help: "Check for updates")
+        case .available(let n): return Look(symbol: "arrow.down", fill: Theme.color(0x9b1b3c), pulse: true, help: "Click to install\n" + list(n))
+        case .building(let n): return Look(symbol: "", fill: Theme.color(0x9b1b3c), help: "Preparing the new version…\n" + list(n))
+        case .ready(let n): return Look(symbol: "arrow.clockwise", fill: Theme.color(0x2f6fde), help: "Restart to update\n" + list(n) + "\n(Or just quit: it installs then.)")
+        case .unavailable(let why), .failed(let why): return Look(symbol: "exclamationmark.triangle", help: "\(why). Click to try again.")
         }
     }
+    private func list(_ notes: [String]) -> String { notes.prefix(8).map { "• " + $0 }.joined(separator: "\n") }
+    private var busy: Bool {
+        if case .building = updater.phase { return true }
+        return updater.phase == .checking
+    }
 
-    private var whatsNew: String {
-        let notes = (updater.latest?.notes ?? "")
-            .split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-*• ")) }
-            .filter { !$0.isEmpty }
-            .prefix(12)
-            .map { "• " + $0 }
-        let head = "Plaza \(updater.latest?.version ?? "") — click to update and restart"
-        return ([head, "What's new:"] + (notes.isEmpty ? [] : Array(notes))).joined(separator: "\n")
+    var body: some View {
+        let l = look
+        Button(action: click) {
+            ZStack {
+                if let fill = l.fill {
+                    Circle().fill(fill)
+                        .phaseAnimator(l.pulse && !reduceMotion ? [1.0, 0.45] : [1.0]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 0.9) }
+                        .id(l.pulse)
+                }
+                if busy { ProgressView().controlSize(.small) }
+                else { Image(systemName: l.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(l.fill == nil ? Theme.text : .white) }
+            }
+            .frame(width: 36, height: 36)
+            .overlay(Circle().strokeBorder(l.fill == nil ? Theme.line : .clear))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .animation(.easeInOut(duration: 0.25), value: updater.phase)
+        .animation(.easeInOut(duration: 0.25), value: updater.justConfirmed)
+        .help(l.help)
+        .accessibilityLabel(l.help)
+    }
+
+    private func click() {
+        switch updater.phase {
+        case .available: Task { await updater.prepare() }
+        case .ready: updater.restart()
+        default: Task { await updater.check(asked: true) }
+        }
     }
 }
 
@@ -50,7 +67,7 @@ struct CheckForUpdatesButton: View {
             UserDefaults.standard.set("updates", forKey: "settingsTab")
             openSettings()
             NSApp.activate()
-            Task { await updater.check() }
+            Task { await updater.check(asked: true) }
         }
     }
 }

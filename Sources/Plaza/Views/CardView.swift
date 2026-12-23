@@ -90,7 +90,7 @@ struct SourceTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.card)
-                    .overlay { Image(systemName: symbol).font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.muted) }
+                    .overlay { SourceLogo(source: source, height: 40) }
                     .frame(width: width, height: width * 9 / 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(source.displayName).font(Theme.body(14, .bold)).foregroundStyle(Theme.text)
@@ -102,8 +102,5 @@ struct SourceTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-    private var symbol: String {
-        switch source { case .podcasts: return "waveform"; case .substack: return "text.book.closed"; case .pbs: return "tv"; default: return "person.2" }
     }
 }
