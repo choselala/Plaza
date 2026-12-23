@@ -34,10 +34,10 @@ struct HomeView: View {
                     }
                 }
                 Shelf(title: "PBS") {
-                    ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
                     SourceTile(source: .pbs, note: SiteSession.pbs.isConnected ? "Browse PBS" : "Sign in", width: model.cardWidth) {
                         if SiteSession.pbs.isConnected { model.showingPBS = true } else { openAccounts() }
                     }
+                    ForEach((model.members[.pbs]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
                 }
                 if !unconnected.isEmpty {
                     Shelf(title: "Not connected yet") {

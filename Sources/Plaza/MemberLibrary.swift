@@ -85,13 +85,14 @@ enum MemberLibrary {
             let shows = Array(PBS.shows(try await SiteSession.pbs.json(PBS.showList)).prefix(20))
             count = PBS.videoLists.count + shows.count
             let mine = items; items = []
-            try await each(shows, name: \.title) { s in
+            // A show that fails is counted, never a reason to lose his own lists.
+            try? await each(shows, name: \.title) { s in
                 guard let page = PBS.showURL(s.slug) else { return [] }
-                let html = String(decoding: try await Net.shared.get(page).0, as: UTF8.self)
+                let html = String(decoding: try await Net.shared.get(page, expectJSON: false).0, as: UTF8.self)
                 guard let season = PBS.newestSeason(html), let u = PBS.episodesURL(show: s.slug, season: season) else { throw SiteSession.Problem.unreadable("PBS") }
                 return Array(PBS.videos(try await SiteSession.pbs.json(u), fullOnly: true).prefix(10))
             }
-            first = mine.map(\.id)
+            first = mine.map(\.id).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }     // often in both lists
             items = mine + items
         case .supercast:
             let list = PrivateFeeds.saved; count = list.count

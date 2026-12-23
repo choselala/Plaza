@@ -73,11 +73,12 @@ final class SiteSession {
             + "return {status: r.status, type: r.headers.get('content-type') || '', body: await r.text()};",
             arguments: ["u": url.absoluteString], in: nil, contentWorld: .defaultClient) as? [String: Any]
         guard let answer, let status = answer["status"] as? Int, let body = answer["body"] as? String else { throw Problem.unreadable(name) }
+        // PBS labels its JSON as plain text, so a 200 is judged by whether it reads as JSON.
         let isJSON = (answer["type"] as? String ?? "").contains("json")
         if status == 401 { throw Problem.signedOut(name) }
         if !isJSON, status == 403 || status == 503 || status == 429 { throw Problem.check(name) }
         guard status == 200 else { throw Problem.answered(name, status) }
-        guard isJSON, let j = try? JSONValue.parse(Data(body.utf8)) else { throw Problem.unreadable(name) }
+        guard let j = try? JSONValue.parse(Data(body.utf8)), j.object != nil || j.array != nil else { throw Problem.unreadable(name) }
         return j
     }
 

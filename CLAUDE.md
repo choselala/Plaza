@@ -37,7 +37,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
     → repair ladder step).
   - `Adapters/` — `SponsorBlock` (hash-prefix route), `YouTubeAPI` (Data API v3, OAuth loopback + PKCE for the spike),
     `Feeds` (RSS/Atom via XMLParser), `Vimeo` (personal access token), `Substack` and `Patreon` (what their
-    JSON means; the app's `SiteSession` fetches it), `PrivateFeeds` (Supercast).
+    JSON means; the app's `SiteSession` fetches it), `PrivateFeeds` (Supercast), `PBS` (its lists; no streams).
   - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
   - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
 - **Shared code (`Vendor/AdonisKit/`):** `PoliteNet`, `Keychain`, `JSONValue`, `AppLog`, `AppPaths`, `SettingsKit`, copied from the
@@ -80,6 +80,13 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): PBS in Plaza's viewer, no ads.** `Adapters/PBS.swift` reads PBS's own lists (Continue Watching, My List, newest
+  episodes of saved shows) into a Home shelf; `Views/PBSPlayerView.swift` opens PBS's video page in Adam's session (PBS decides about
+  Passport), makes its player fill the window, starts it, reports the position (Resume) and leaves when it ends. `PBSBlocker` blocks
+  Google's ad loader and trackers on PBS. Two traps: PBS must see "Safari" in the browser name, or its fallback player stalls after
+  6 s; its JSON is labelled text/plain. If the page is redesigned, look at `iframe[name="player"]` first. 24 tests. Checked on the m4
+  with Adam's account: 13 videos, a Passport episode, no ads, position. Not checked: a copy-protected title, the end of a video.
+  Found: YouTube asked for a bot check on anonymous playback through NordVPN Boston; check after YouTube is connected on the m4.
 - **2026-12-23 (m4): Patreon, Substack, PBS and Supercast, and YouTube setup without Terminal.** Settings → Accounts has Sign In…
   for Patreon, Substack and PBS (the site's own page in its own WebKit store, `SiteSession` + `SignInSheet`; no script on it,
   only its address is read), a private feed link for Supercast (Keychain), and for YouTube **Install Engine** and **Choose Google
