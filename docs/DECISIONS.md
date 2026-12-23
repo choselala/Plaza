@@ -14,3 +14,4 @@ Made in the Claude chat so the build can start without more questions. Change an
 | 8 | Watched state pushes back to YouTube only in v1; everything else stays local + iCloud | Audit flag |
 | 9 | Québec filter = per-channel rules (seeded with Radio-Canada) + NaturalLanguage title hint + right-click override | Audit note: YouTube language fields are often blank |
 | 10 | Spike first (command line), app second | Audit section 8: prove each source on the m4 with the VPN on before any screen |
+| 11 | Shared code is a copy in `Vendor/AdonisKit`, made by `tools/sync-adoniskit.sh` (2026-12-23) | The package is private and this repo is public, so CI can't fetch it. Same approach as Crate |

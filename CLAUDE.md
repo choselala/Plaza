@@ -28,8 +28,9 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - **Build:** `swift build` (debug) · `swift test` · `./spike.sh <subcommand>` builds and runs the spike, logging to
   `spike.log`. On a Mac whose xcode-select points at CommandLineTools, prefix `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 - **Layout (`Sources/PlazaCore/`):**
-  - `Util/` — `JSONValue`, `Net` (all HTTP: honest UA, per-host pacing, bot-check detection), `Redact`, `Paths`,
-    `Shell` (Process runner), `Keychain` (this-device-only, after-first-unlock), `SHA256File`.
+  - `Util/` — `Net` (all HTTP: AdonisKit's `PoliteNet` with Plaza's name, rates and error wording), `Secrets` (typed
+    accounts over AdonisKit's `Keychain`, this-device-only, after-first-unlock), `Redact`, `Paths`, `Shell` (Process
+    runner), `SHA256File`.
   - `Model/` — `Source`, `Item`, `SourceHealth`.
   - `Engine/` — `EngineManifest` (`approved.json`), `EngineManager` (download, hash-check, install, `current`
     symlink, keep 3), `YtDlp` (resolve, flat playlists, Safari cookie import), `Signatures` (`rules/signatures.json`
@@ -39,6 +40,9 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
     needs a signed-in WebKit session, built with the app).
   - `Filters/` — `QuebecFilter` (per-channel rules + NaturalLanguage hint + manual override).
   - `Design/` — `Tokens` (approved palette, radii; no SwiftUI dependency).
+- **Shared code (`Vendor/AdonisKit/`):** `PoliteNet`, `Keychain`, `JSONValue`, `AppLog`, `AppPaths`, copied from the
+  private AdonisKit package because this repo is public and CI can't fetch it. Never edit the copy: change the package,
+  then `tools/sync-adoniskit.sh <tag>` (`--check` shows drift). It stops at personal details: those files become public.
 - **App (`Sources/Plaza/`):** `PlazaApp` (window + menu-bar mini), `AppModel` (view mode, toggles, triage), `DemoLibrary`
   (reads Adam's real items from `~/Library/Application Support/Plaza/demo.json`, kept out of the public repo; neutral
   placeholders without it; replaced by live sources in milestone 3), `Theme` (colours, fonts,
@@ -76,6 +80,15 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): AdonisKit phase K3, on branch `claude/adoniskit-k3-f1b267`, not merged.** Plaza's own `JSONValue`,
+  `AppLog`, `Keychain` and web client are replaced by the shared ones (`Vendor/AdonisKit`); behaviour is meant to be the
+  same. The package side is on AdonisKit branch `k3-plaza`: after it is merged and tagged, run
+  `tools/sync-adoniskit.sh <tag>` so `SOURCE.txt` names the tag. `build.sh` now stamps `CFBundleVersion` from
+  `git rev-list --count HEAD` (`PLAZA_BUILD` is gone); local builds still say "0.1-dev", a `CI=true` build says "0.1.<n>".
+  Checked on the m4 with an isolated copy and public videos: Home, Random 10, anonymous playback with chapters, Resume,
+  the app menu, a live feed, SponsorBlock (same answer as the old client). 15 tests pass. Not checked: anything signed in
+  (YouTube refresh, Watch Later, Vimeo), because the m4 isn't connected; a real sign-out or bot check (stubbed tests
+  only). There is no Settings window yet.
 - **2026-12-14 (m5): app icon** (amber retro TV on walnut). `AppIcon.icon` (Icon Composer master) and `AppIcon.icns` in `Support/` are copies from the Adonis repo (`icons/final/Plaza/`); change the icon there, then copy both again. `build.sh` compiles the `.icon` with `actool` into `Assets.car` (glass look, dark/tinted/clear modes; needs Xcode 26+, full paths), adds `CFBundleIconName` and `CFBundleIconFile` to the built Info.plist; if actool fails the `.icns` alone is used. Checked on the m5: `build/Plaza.app` builds, is signed, and shows the new icon through macOS's icon service (Clear Dark style on that Mac). Not checked: the Dock.
 - **Status (2026-12-05):** design approved (canvas), Fable audit done (`docs/AUDIT.md`), repo scaffolded from the
   Claude chat: docs, rules, engine manifest format, m1 canary, `PlazaCore` + `plaza-spike` and tests.
