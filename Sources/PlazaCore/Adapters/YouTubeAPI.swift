@@ -128,7 +128,7 @@ public actor YouTubeAPI {
 
     private static func picture(_ snippet: JSONValue?) -> URL? {
         let t = snippet?["thumbnails"]
-        return (t?["medium"] ?? t?["high"] ?? t?["default"])?["url"]?.string.flatMap(URL.init)
+        return (t?["high"] ?? t?["medium"] ?? t?["default"])?["url"]?.string.flatMap(URL.init)
     }
 
     /// Round pictures of channels Adam doesn't follow (1 unit per 50).

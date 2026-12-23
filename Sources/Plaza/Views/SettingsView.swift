@@ -4,7 +4,7 @@ import PlazaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The house Settings window (the `mac-settings-layout` skill): General · Library · Player · Accounts · Advanced · Updates.
+/// The house Settings window (the `mac-settings-layout` skill): General · Library · Player · Models · Accounts · Advanced · Updates.
 /// There is no Shared Keys File section on purpose: Plaza's tokens never go to iCloud, each Mac keeps its own.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -16,6 +16,7 @@ struct SettingsView: View {
             GeneralSettings().tag("general").tabItem { Label("General", systemImage: "gearshape") }
             LibrarySettings().tag("library").tabItem { Label("Library", systemImage: "rectangle.stack") }
             PlayerSettings().tag("player").tabItem { Label("Player", systemImage: "play.rectangle") }
+            ModelSettings().tag("models").tabItem { Label("Models", systemImage: "sparkles") }
             AccountSettings(accounts: accounts).tag("accounts").tabItem {
                 Label("Accounts", systemImage: accountsTabSymbol(accounts.worst(model)))
             }
@@ -122,6 +123,53 @@ private struct SkipToggle: View {
         _on = AppStorage(wrappedValue: true, SkipSettings.key(id))
     }
     var body: some View { Toggle(title, isOn: $on) }
+}
+
+// MARK: Models
+
+private struct ModelSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var signedIn: Bool?
+    @State private var busy = false
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                ServiceRow(name: "ChatGPT", domain: "chatgpt.com", symbol: "sparkles",
+                           health: ModelRunner.codex == nil ? .bad : signedIn == nil ? .off : signedIn! ? .ok : .bad,
+                           status: ModelRunner.codex == nil ? "App not installed" : signedIn == nil ? "Checking…" : signedIn! ? "Your subscription" : "Not signed in")
+                HStack {
+                    if ModelRunner.codex == nil { Link("Get ChatGPT", destination: URL(string: "https://chatgpt.com/download")!) }
+                    else if signedIn == false {
+                        Button("Sign In…") { busy = true; Task { try? await ModelRunner.signIn(); await check(); busy = false } }.disabled(busy)
+                            .help("Opens OpenAI's page in your browser. Plaza never sees the password.")
+                    } else { Button("Test") { signedIn = nil; Task { await check() } } }
+                    if busy { ProgressView().controlSize(.small) }
+                    Spacer()
+                }
+            } header: { Text("ChatGPT") } footer: { foot("Uses the ChatGPT app's sign-in. No key, no extra cost.") }
+            Section {
+                Toggle("Sort videos into Topics", isOn: $model.sortOn)
+                    .help("Sends titles, creators and playlist names to the model. Never links, Poetry, Friends or playlists you left out.")
+                Picker("Model", selection: $model.sortModel) { ForEach(ModelChoices.all, id: \.id) { Text($0.name).tag($0.id) } }
+                Picker("Effort", selection: $model.sortEffort) { ForEach(ModelChoices.efforts, id: \.self) { Text($0.capitalized).tag($0) } }
+            } header: { Text("Topics") } footer: { foot("Default: ChatGPT 6 Luna, Low. Claude uses your Claude plan.") }
+            Section {
+                LabeledContent("Sorted", value: "\(model.sortedCount)")
+                LabeledContent("Waiting", value: "\(model.toSort)")
+                LabeledContent("Questions this month", value: "\(model.askedThisMonth)")
+                HStack {
+                    Button("Sort Now") { model.sortTopics(now: true) }.disabled(model.sorting || model.toSort == 0 || !model.sortOn)
+                    if model.sorting { ProgressView().controlSize(.small) }
+                    Spacer()
+                }
+                if let n = model.topicNote { foot(n) }
+            } header: { Text("Usage") } footer: { foot("Up to 120 videos per question, 80 questions a day at most.") }
+        }
+        .formStyle(.grouped)
+        .task { await check() }
+    }
+    private func check() async { signedIn = await ModelRunner.chatGPTSignedIn() }
 }
 
 // MARK: Accounts

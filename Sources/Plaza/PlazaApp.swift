@@ -83,6 +83,7 @@ struct ContentView: View {
                                 CreatorsView().opacity(open == nil ? 1 : 0).disabled(open != nil).accessibilityHidden(open != nil)
                                 if let open { CreatorPage(creator: open).id(open.id).transition(.opacity) }
                             }
+                        case .topics: TopicsView()
                         case .random: RandomTenView()
                         case .length: LengthView()
                         case .music: MusicView()

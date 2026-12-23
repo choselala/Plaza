@@ -20,7 +20,7 @@ public enum Shell {
     }
 
     /// Runs off the calling thread; `timeout` kills the process if it hangs (a known yt-dlp failure mode).
-    public static func run(_ tool: URL, _ args: [String], env: [String: String] = [:],
+    public static func run(_ tool: URL, _ args: [String], env: [String: String] = [:], input: String? = nil, folder: URL? = nil,
                            timeout: TimeInterval = 120) async throws -> Result {
         try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -30,6 +30,9 @@ public enum Shell {
                 var e = ProcessInfo.processInfo.environment
                 for (k, v) in env { e[k] = v }
                 p.environment = e
+                if let folder { p.currentDirectoryURL = folder }
+                let stdin = Pipe()
+                if input != nil { p.standardInput = stdin }
                 let out = Pipe(), err = Pipe()
                 p.standardOutput = out
                 p.standardError = err
@@ -44,6 +47,13 @@ public enum Shell {
                     errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave()
                 }
                 do { try p.run() } catch { cont.resume(throwing: error); return }
+                if let input {
+                    DispatchQueue.global().async {
+                        let h = stdin.fileHandleForWriting
+                        _ = fcntl(h.fileDescriptor, F_SETNOSIGPIPE, 1)      // a tool that quits early is an error, not a crash
+                        try? h.write(contentsOf: Data(input.utf8)); try? h.close()
+                    }
+                }
                 let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 p.waitUntilExit()
