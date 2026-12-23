@@ -51,6 +51,6 @@ enum DemoLibrary {
             Entry(id: "R6MlUcmOul8", title: "Tears of Steel", channel: "Blender", seconds: 734, playlist: "Watch later"),
         ],
         paidCreators: [Creator(source: .patreon, name: "Patreon"), Creator(source: .substack, name: "Substack"),
-                       Creator(source: .pbs, name: "PBS Passport"), Creator(source: .supercast, name: "Supercast")]
+                       Creator(source: .pbs, name: "PBS Passport"), Creator(source: .podcasts, name: "Podcasts")]
     )
 }

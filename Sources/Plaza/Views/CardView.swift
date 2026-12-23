@@ -13,7 +13,7 @@ struct CardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                Thumbnail(url: item.thumbnail)
+                Thumbnail(item: item)
                     .frame(width: width, height: width * 9 / 16)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .saturation(model.greyscale && !hover ? 0 : 1)
@@ -53,10 +53,10 @@ struct CardView: View {
             Button("Save to Watch later", systemImage: "clock") { model.saveForLater(item) }
             Button("Mark as watched", systemImage: "checkmark") { model.watched.insert(item.id) }
             Divider()
-            Button("Copy link", systemImage: "link") {
-                if let u = item.pageURL { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }
+            if let u = item.pageURL {
+                Button("Copy link", systemImage: "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }
+                Button("Open on \(item.source.displayName)", systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(u) }
             }
-            Button("Open on \(item.source.displayName)", systemImage: "arrow.up.right.square") { if let u = item.pageURL { NSWorkspace.shared.open(u) } }
         }
     }
 }
@@ -64,11 +64,17 @@ struct CardView: View {
 /// AsyncImage with a calm placeholder.
 struct Thumbnail: View {
     let url: URL?
+    var podcast = false         // square covers: shown whole, with a waveform when there is none
+    init(url: URL?) { self.url = url }
+    init(item: Item) { url = item.thumbnail; podcast = item.source == .podcasts }
     var body: some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
             switch phase {
+            case .success(let img) where podcast: Rectangle().fill(Theme.card).overlay { img.resizable().aspectRatio(contentMode: .fit) }
             case .success(let img): img.resizable().aspectRatio(contentMode: .fill)
-            default: Rectangle().fill(Theme.card)
+            default:
+                Rectangle().fill(Theme.card)
+                    .overlay { if podcast { Image(systemName: "waveform").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.muted) } }
             }
         }
     }
@@ -98,6 +104,6 @@ struct SourceTile: View {
         .buttonStyle(.plain)
     }
     private var symbol: String {
-        switch source { case .supercast: return "waveform"; case .substack: return "text.book.closed"; case .pbs: return "tv"; default: return "person.2" }
+        switch source { case .podcasts: return "waveform"; case .substack: return "text.book.closed"; case .pbs: return "tv"; default: return "person.2" }
     }
 }

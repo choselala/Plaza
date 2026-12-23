@@ -13,7 +13,7 @@ Every line below is a decision Adam made. Treat them as requirements. The audit 
 | Substack | Paid and free publications (list kept locally) | Video and audio posts only |
 | Vimeo | Signed-in account | Follows and likes |
 | PBS Passport | Active | Shows and episodes he can stream |
-| Supercast | Private podcast feeds | Audio episodes |
+| Apple Podcasts | Shows followed in the Podcasts app | Newest episodes (Supercast dropped 2026-12-23) |
 
 Round 2: The Economist weekly audio, paid learning sites (Teachable / Crosstalk U, Udemy-type), a Plex row from the m1,
 iPhone / Apple TV version.

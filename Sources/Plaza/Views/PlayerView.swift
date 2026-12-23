@@ -20,7 +20,7 @@ final class PlayerModel {
     private var observer: Any?
     private var stopped = false
 
-    /// Patreon, Substack and Supercast. Returns the video to play instead when a post links to YouTube or Vimeo.
+    /// Patreon, Substack and Podcasts. Returns the video to play instead when a post links to YouTube or Vimeo.
     func startMember(_ item: Item, resumeAt: Double?) async -> Item? {
         title = item.title; channel = item.creator; duration = item.duration ?? 0
         do {
@@ -122,8 +122,8 @@ struct PlayerScreen: View {
             VideoSurface(player: pm.player)
             if item.kind == .audio, pm.state == .playing {
                 VStack(spacing: 18) {
-                    Thumbnail(url: item.thumbnail).frame(width: 420, height: 236)
-                        .overlay { if item.thumbnail == nil { Image(systemName: "waveform").font(.system(size: 54)).foregroundStyle(Theme.muted) } }
+                    Thumbnail(item: item).frame(width: 420, height: 236)
+                        .overlay { if item.thumbnail == nil, item.source != .podcasts { Image(systemName: "waveform").font(.system(size: 54)).foregroundStyle(Theme.muted) } }
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     Text(item.title).font(Theme.display(16)).foregroundStyle(Theme.text).multilineTextAlignment(.center).frame(maxWidth: 620)
                 }
