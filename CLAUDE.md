@@ -87,9 +87,8 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
   token from the site's own cookie inside the hidden page, so Swift never sees it. `X-Version` (`Kanopy.siteVersion`) is required: if every
   request starts failing, look there first. `Views/KanopyPlayerView.swift` asks before a play that may use tickets, then opens Kanopy's watch page (video.js in
   the main page, FairPlay) and hides all but the picture; it stops at the end so no next episode starts. 33 tests.
-  Checked on the m4 in a separate copy, signed in by Adam: sign-in, tickets, My List (134 titles, Home shows the first 60), and the player on a stand-in page
-  with a public video. Not checked: a real film (FairPlay; it spends a ticket), Continue Watching (empty that day), a series, the wording of "still open"
-  (`Kanopy.hasAccess`; if it isn't recognised Plaza only asks once more), the M5.
+  Checked on the m4 in a separate copy, signed in by Adam: sign-in, tickets, My List (134 titles, Home shows the first 60), a real film played by Adam (one
+  ticket, then open for 72 hours: `ticketTimeRemainingSeconds`), Continue Watching. Not checked: a series, subtitles on a real film, the M5.
 - **2026-12-23 (m4): 0.4.0. No black bars, PBS framing fixed, Kanopy.** `WindowFit` gives the window the shape in `AppModel.videoShape`, which each
   player reports as `Playback.aspect`; the arithmetic is `FitFrame` in PlazaCore. PBS sat 60 pt too low (110 × 72 pt off in full screen) because its page
   sets `translate`, which moves `position: fixed`: if it drifts again, measure `iframe[name="player"]` and look for a style like that on its parents.

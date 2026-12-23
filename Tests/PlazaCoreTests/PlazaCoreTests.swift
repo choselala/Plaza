@@ -241,8 +241,8 @@ final class MemberTests: XCTestCase {
 
     /// Only a plain "time left" skips the ticket question.
     func testKanopyAccess() throws {
-        XCTAssertTrue(Kanopy.hasAccess(try j(#"{"videoId":101,"domainId":9,"expiresIn":3600}"#)))
-        for no in [#"{"videoId":101,"domainId":9}"#, #"{"expiresIn":0}"#, #"{"expiresIn":null}"#, #"{"expiresAt":1798000000}"#, "[]"] {
+        XCTAssertTrue(Kanopy.hasAccess(try j(#"{"videoId":101,"domainId":9,"ticketTimeRemainingSeconds":259082}"#)))
+        for no in [#"{"videoId":101,"domainId":9}"#, #"{"ticketTimeRemainingSeconds":0}"#, #"{"ticketTimeRemainingSeconds":null}"#, #"{"expiresAt":1798000000}"#, "[]"] {
             XCTAssertFalse(Kanopy.hasAccess(try j(no)), no)
         }
     }
