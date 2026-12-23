@@ -72,6 +72,12 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - End of every session (or after a working milestone): commit with a clear message, push, update "Status / Next steps".
 - Never commit keys, tokens, cookies, feed URLs, personal data, fixtures with real account data, or build output.
 
+## Tests run on Adam's Macs, never on GitHub's (Adam, 2026-12-23)
+- No GitHub-hosted Mac runners: they queued for 15+ minutes and gave up. There is no workflow in this repo; don't add one back.
+- Before every merge: `swift build && swift test` here (or `check.command`), on the exact commit being merged. All tests must pass.
+- All three Macs run macOS 27, so nothing tests macOS 26 any more, though the package still says `.macOS(.v26)`. GitHub's macOS 26 Mac once
+  caught a query its SQLite refused: keep SQL and new APIs conservative.
+
 ## Environment & work style
 - Apple Silicon Macs only: m4 (Mac mini M4 Pro, main viewing, NordVPN on), m5 (MacBook Pro M5, NordVPN on),
   m1 (headless Mac mini M1, Plex, no VPN, FileVault off, SSH). Full Xcode on m4/m5.
@@ -86,8 +92,8 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
   looked up at play time only. macOS 27 keeps them in `ZMTMEDIAENCLOSURE`; if the layout changes again the error names what's missing, and
   the blueprint is in PodcastsFoundation.framework (`MTLibrary.momd`). 25 tests. Checked with Adam's library: 123 shows, one episode played.
   Not checked: a video podcast, the M5. Listening position isn't shared with the Podcasts app.
-  **Open: YouTube doesn't play on the m4** through NordVPN Boston: anonymous requests get a bot check and the signed-in fallback only gets
-  split streams. Another VPN server, or YouTube's own embedded player as the last fallback (decision 2's switch).
+  **Watch: YouTube was blocked on the m4** for a while through NordVPN Boston: anonymous requests got a bot check and the signed-in fallback
+  only gets split streams. It cleared the same afternoon. If it returns: another VPN server, or YouTube's own embedded player as the last fallback (decision 2's switch).
 - **2026-12-23 (m4): PBS in Plaza's viewer, no ads.** `Adapters/PBS.swift` reads PBS's own lists (Continue Watching, My List, newest
   episodes of saved shows) into a Home shelf; `Views/PBSPlayerView.swift` opens PBS's video page in Adam's session (PBS decides about
   Passport), makes its player fill the window, starts it, reports the position (Resume) and leaves when it ends. `PBSBlocker` blocks
@@ -135,7 +141,7 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
   B/W toggles, native player with chapters + SponsorBlock, Random 10 turntable, Crate's updater (`Sources/Plaza/Updater.swift`).
   Details: `docs/SPIKE-RESULTS.md`. Double-click helpers: `check.command` (build + tests + no-account checks),
   `spike-engine.command` (engine + YouTube anonymous).
-- **In git (2026-12-05, from the M5):** public repo `choselala/Plaza`, CI `check.yml` (build + tests on macos-latest).
+- **In git (2026-12-05, from the M5):** public repo `choselala/Plaza`, CI `check.yml` (removed 2026-12-23: tests run on Adam's Macs).
   Personal demo items moved out of the repo into `~/Library/Application Support/Plaza/demo.json` (only on the M5 so
   far: copy it to the M4 with `scp` to see the real items there). Paid-creator names scrubbed from docs/tests.
 - **Milestone 2 (2026-12-06, M5):** Session 0 for YouTube done (Data API + Safari cookie jar). Live YouTube in the app:
