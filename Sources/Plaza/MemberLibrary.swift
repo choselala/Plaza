@@ -106,7 +106,11 @@ enum MemberLibrary {
         return MemberSnapshot(fetched: Date(), items: items, creators: count, problem: notes.isEmpty ? nil : notes.joined(separator: " · "))
     }
 
-    enum Playable { case asset(AVURLAsset), other(Item) }
+    /// `headers` and `options` are what the asset was made with, for a second look at its playlist.
+    enum Playable { case asset(AVURLAsset, headers: [String: String] = [:], options: [String: Any] = [:]), other(Item) }
+
+    /// Only a playlist has versions to choose from; a plain file is what it is.
+    static func isPlaylist(_ u: URL) -> Bool { u.pathExtension.lowercased() == "m3u8" || u.query()?.contains("type=hls") == true }
 
     struct Unplayable: LocalizedError { let errorDescription: String? }
 
@@ -122,7 +126,8 @@ enum MemberLibrary {
             switch Patreon.media(try await SiteSession.patreon.json(u)) {
             case .stream(let s):
                 // Patreon's video host only answers players that say they come from patreon.com, as its own page does.
-                return .asset(AVURLAsset(url: s, options: ["AVURLAssetHTTPHeaderFieldsKey": ["Referer": "https://www.patreon.com/"]]))
+                let headers = ["Referer": "https://www.patreon.com/"], options = ["AVURLAssetHTTPHeaderFieldsKey": headers]
+                return .asset(AVURLAsset(url: s, options: options), headers: headers, options: options)
             case .youtube(let id): return elsewhere(.youtube, id, "https://www.youtube.com/watch?v=\(id)")
             case .vimeo(let id): return elsewhere(.vimeo, id, "https://vimeo.com/\(id.replacingOccurrences(of: ":", with: "/"))")
             case .locked: throw Unplayable(errorDescription: "Your Patreon membership doesn't include this post")
@@ -131,7 +136,7 @@ enum MemberLibrary {
         case .substack:
             guard let u = Substack.postURL(item.sourceID), let s = Substack.media(try await SiteSession.substack.json(u)) else { break }
             let own = await SiteSession.substack.cookies().filter { $0.domain.hasSuffix("substack.com") }
-            return .asset(AVURLAsset(url: s, options: [AVURLAssetHTTPCookiesKey: own]))
+            return .asset(AVURLAsset(url: s, options: [AVURLAssetHTTPCookiesKey: own]), options: [AVURLAssetHTTPCookiesKey: own])
         case .podcasts:
             let id = item.sourceID
             return .asset(AVURLAsset(url: try await Task.detached { try ApplePodcasts.stream(id) }.value))

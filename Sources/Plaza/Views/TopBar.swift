@@ -1,7 +1,7 @@
 import SwiftUI
 import PlazaCore
 
-/// PLAZA wordmark · seven-view switcher in one pill · Québec · B/W · update button.
+/// PLAZA wordmark · view switcher in one pill · volume · Québec · B/W · update button.
 struct TopBar: View {
     @Environment(AppModel.self) private var model
     @Environment(Updater.self) private var updater
@@ -13,7 +13,7 @@ struct TopBar: View {
                 Text("PLAZA").font(Theme.display(18)).tracking(3).foregroundStyle(Theme.text)
                 Text(updater.versionText).font(Theme.body(11)).foregroundStyle(Theme.color(0x9a9691)).monospacedDigit()
             }
-            .frame(width: 140, alignment: .leading)
+            .frame(width: 280, alignment: .leading)
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 ForEach(ViewMode.allCases) { m in
@@ -30,6 +30,7 @@ struct TopBar: View {
             .overlay(Capsule().strokeBorder(Theme.line))
             Spacer(minLength: 0)
             HStack(spacing: 10) {
+                VolumeFader()
                 Button { model.quebecShown.toggle() } label: {
                     QuebecFlag(on: model.quebecShown).padding(.horizontal, 10).frame(height: 36)
                         .overlay(Capsule().strokeBorder(model.quebecShown ? Theme.quebecBlue : Theme.line))
@@ -48,7 +49,7 @@ struct TopBar: View {
                 .help("Black-and-white thumbnails")
                 UpdateButton()
             }
-            .frame(width: 140, alignment: .trailing)
+            .frame(width: 280, alignment: .trailing)
         }
         .padding(.horizontal, 28)
         .frame(height: 68)

@@ -37,7 +37,7 @@ struct PBSPlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if opened, let page = PBS.videoURL(item.sourceID) {
-                PBSWebView(page: page, startAt: app.resumePoint(item), rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0)
+                PBSWebView(page: page, startAt: app.resumePoint(item), gain: app.gain, rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0)
             }
             if let why = pm.problem {
                 VStack(spacing: 14) {
@@ -58,6 +58,7 @@ struct PBSPlayerScreen: View {
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(Theme.bg.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     Spacer()
+                    PlayerVolume()
                 }
                 Spacer()
             }
@@ -98,6 +99,7 @@ final class PBSPlayerModel {
 private struct PBSWebView: NSViewRepresentable {
     let page: URL
     let startAt: Double?
+    let gain: Double
     let rules: WKContentRuleList?
     let model: PBSPlayerModel
 
@@ -112,7 +114,7 @@ private struct PBSWebView: NSViewRepresentable {
         if let rules { c.userContentController.add(rules) }
         c.userContentController.add(context.coordinator, contentWorld: .defaultClient, name: "pbs")
         c.userContentController.addUserScript(WKUserScript(source: Self.fill, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-        c.userContentController.addUserScript(WKUserScript(source: Self.follow(startAt ?? 0), injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        c.userContentController.addUserScript(WKUserScript(source: Self.follow(startAt ?? 0, gain), injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
         let v = WKWebView(frame: .zero, configuration: c)
         v.navigationDelegate = context.coordinator
         v.uiDelegate = context.coordinator
@@ -120,7 +122,10 @@ private struct PBSWebView: NSViewRepresentable {
         v.load(URLRequest(url: page))
         return v
     }
-    func updateNSView(_ v: WKWebView, context: Context) {}
+    func updateNSView(_ v: WKWebView, context: Context) {
+        context.coordinator.gain = gain
+        context.coordinator.applyVolume(v)
+    }
 
     static func dismantleNSView(_ v: WKWebView, coordinator: Coordinator) {
         v.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -141,13 +146,15 @@ private struct PBSWebView: NSViewRepresentable {
     """
 
     /// In PBS's player: start it, go to Plaza's saved position, and report where it is. No speed button (Adam watches at 1x).
-    private static func follow(_ start: Double) -> String {
+    private static func follow(_ start: Double, _ gain: Double) -> String {
         """
         if (location.host === "player.pbs.org" && window !== window.top) {
           const say = (event, v) => webkit.messageHandlers.pbs.postMessage({event, position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0});
           const s = document.createElement("style");
-          s.textContent = ".vjs-playback-rate{display:none!important}";
+          s.textContent = ".vjs-playback-rate,.vjs-volume-panel{display:none!important}";
           document.documentElement.append(s);
+          window.plazaGain = \(gain);
+          window.plazaVolume = g => { window.plazaGain = g; const v = document.querySelector("video"); if (v) { v.volume = g; v.muted = g === 0; } };
           let seen = null, moved = false, tries = 0;
           setInterval(() => {
             const v = document.querySelector("video");
@@ -156,6 +163,7 @@ private struct PBSWebView: NSViewRepresentable {
             if (!v || v === seen) return;
             seen = v;
             v.addEventListener("playing", () => {
+              plazaVolume(window.plazaGain);
               if (!moved) { moved = true; if (\(start) > 20 && Math.abs(v.currentTime - \(start)) > 15) v.currentTime = \(start); }
               say("playing", v);
             });
@@ -169,10 +177,14 @@ private struct PBSWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         let page: URL
         let model: PBSPlayerModel
+        var gain = 1.0
+        private var player: WKFrameInfo?
+        private var applied: Double?
         init(_ p: URL, _ m: PBSPlayerModel) { page = p; model = m }
 
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.securityOrigin.host == "player.pbs.org", let m = message.body as? [String: Any], !model.ended else { return }
+            if player == nil { player = message.frameInfo; if let w = message.webView { applyVolume(w) } }
             model.position = m["position"] as? Double ?? model.position
             if let d = m["duration"] as? Double, d > 0 { model.duration = d }
             switch m["event"] as? String {
@@ -180,6 +192,11 @@ private struct PBSWebView: NSViewRepresentable {
             case "ended": model.ended = true
             default: break
             }
+        }
+        func applyVolume(_ w: WKWebView) {
+            guard let player, applied != gain else { return }
+            applied = gain
+            w.evaluateJavaScript("window.plazaVolume && plazaVolume(\(gain))", in: player, in: .defaultClient)
         }
         /// The page itself stays on this video: a sign-in page belongs in the sign-in window, never here.
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {

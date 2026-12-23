@@ -17,7 +17,7 @@ struct VimeoPlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let page = Vimeo.embedURL(item.sourceID, startAt: vm.startAt), let start = vm.started {
-                VimeoWebView(page: page, model: vm).id(start).opacity(vm.problem == nil ? 1 : 0)
+                VimeoWebView(page: page, gain: app.gain, model: vm).id(start).opacity(vm.problem == nil ? 1 : 0)
             }
             if let why = vm.problem {
                 VStack(spacing: 14) {
@@ -44,6 +44,7 @@ struct VimeoPlayerScreen: View {
                         }
                         .background(Theme.bg.opacity(0.85), in: Capsule())
                     }
+                    PlayerVolume()
                 }
                 Spacer()
             }
@@ -98,6 +99,7 @@ final class VimeoPlayerModel {
 
 private struct VimeoWebView: NSViewRepresentable {
     let page: URL
+    let gain: Double
     let model: VimeoPlayerModel
 
     /// Vimeo's own store, separate from every other site's (audit section 2).
@@ -114,10 +116,10 @@ private struct VimeoWebView: NSViewRepresentable {
         let v = WKWebView(frame: .zero, configuration: c)
         v.uiDelegate = context.coordinator
         v.underPageBackgroundColor = .black
-        v.loadHTMLString(Self.html(page), baseURL: URL(string: "https://plaza.invalid/"))
+        v.loadHTMLString(Self.html(page, gain), baseURL: URL(string: "https://plaza.invalid/"))
         return v
     }
-    func updateNSView(_ v: WKWebView, context: Context) {}
+    func updateNSView(_ v: WKWebView, context: Context) { v.evaluateJavaScript("window.plazaVolume && plazaVolume(\(gain))") }
 
     static func dismantleNSView(_ v: WKWebView, coordinator: Coordinator) {
         v.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -125,22 +127,28 @@ private struct VimeoWebView: NSViewRepresentable {
     }
 
     /// Plaza's own page around Vimeo's frame. Only messages from Vimeo's player are passed on.
-    private static func html(_ page: URL) -> String {
+    private static func html(_ page: URL, _ gain: Double) -> String {
         let src = page.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
         return """
         <!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%}</style>
         <script>
         const vimeo = "https://player.vimeo.com";
-        let heard = false;
+        let heard = false, gain = \(gain);
+        const send = (method, value) => document.querySelector("iframe").contentWindow.postMessage({method, value}, vimeo);
+        // Vimeo's player starts muted; an explicit volume also turns its sound on.
+        function plazaVolume(v) { gain = v; if (heard) { send("setMuted", v === 0); if (v > 0) send("setVolume", v); } }
         addEventListener("message", e => {
           const f = document.querySelector("iframe");
           if (e.origin !== vimeo || !f || e.source !== f.contentWindow) return;
           let m = e.data; if (typeof m === "string") { try { m = JSON.parse(m) } catch { return } }
+          // The highest resolution, where the uploader allows choosing; elsewhere Vimeo's Auto climbs to it by itself.
+          if (m && m.method === "getQualities" && Array.isArray(m.value)) {
+            const best = m.value.map(q => q.id).filter(q => /^\\d+p/.test(q)).sort((a, b) => parseInt(b) - parseInt(a))[0];
+            if (best) send("setQuality", best);
+          }
           if (!m || !m.event) return;
-          const send = (method, value) => f.contentWindow.postMessage({method, value}, vimeo);
           if (m.event === "ready") for (const v of ["play", "timeupdate", "error"]) send("addEventListener", v);
-          // Vimeo starts autoplay muted. Turn the sound on once, then leave its mute button alone.
-          if (m.event === "play" && !heard) { heard = true; send("setMuted", false); }
+          if (m.event === "play" && !heard) { heard = true; plazaVolume(gain); send("getQualities"); }
           webkit.messageHandlers.vimeo.postMessage({event: m.event, data: m.data || {}});
         });
         </script>

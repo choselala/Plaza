@@ -38,6 +38,14 @@ final class AppModel {
     var quebecShown: Bool = UserDefaults.standard.object(forKey: "quebecShown") as? Bool ?? true {
         didSet { UserDefaults.standard.set(quebecShown, forKey: "quebecShown") }
     }
+    /// One volume for every source, 0–1 on the fader. Remembered; mute isn't, so Plaza never opens silent by surprise.
+    var volume: Double = UserDefaults.standard.object(forKey: "volume") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(volume, forKey: "volume") }
+    }
+    var muted = false
+    /// What the players get. Squared, because ears hear loudness that way: half the fader sounds like half.
+    var gain: Double { muted ? 0 : volume * volume }
+    func setVolume(_ v: Double) { volume = min(1, max(0, v)); muted = false }
     var cardWidth: Double = UserDefaults.standard.object(forKey: "cardWidth") as? Double ?? 230 {
         didSet { UserDefaults.standard.set(cardWidth, forKey: "cardWidth") }
     }

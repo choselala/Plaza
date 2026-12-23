@@ -82,6 +82,13 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.3.0. Highest resolution everywhere, one volume fader.** `TopQuality` cuts an HLS master down to its tallest playable version and
+  `TopQualityAsset` hands that to AVPlayer; it also switches VP9 on (`VTRegisterSupplementalVideoDecoderIfAvailable`): without that, YouTube stopped
+  at 1080p H.264 and often fell to 720p. If the top version fails, or loading pauses add up to 8 s, the player goes back to the whole stream.
+  Measured: YouTube 2160p, Substack and Patreon 1080p from the first second. PBS starts at its own 1080p and can't be pinned. Vimeo gets
+  `setQuality` where the uploader allows it; elsewhere its Auto took about 5 s to reach the top. Volume: `AppModel.volume` (gain = fader squared),
+  `VolumeFader` in the top bar and over every player, ↑/↓ keys in the AVPlayer screen; mute isn't remembered. It doesn't reach the PBS site page.
+  29 tests. Not checked: a really slow connection, the arrow keys, the M5, a paid Patreon or Substack post.
 - **2026-12-23 (m4): 0.2.0. Logos on Home, Music tab, update button.** Home rows are headed by `SourceLogo` (YouTube + title; the others logo
   only); Watch Later is right under Subscriptions. Music (🎵) shows every playlist named "Music …" (`MusicPlaylists`; Playlists menu to
   add or remove) with a Random button; those lists load up to 300 videos. The round button in the top bar checks (green 5 s = up to date),

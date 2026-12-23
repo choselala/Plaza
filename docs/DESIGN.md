@@ -44,7 +44,7 @@ Append each anchor to the canvas URL above.
 
 ## Top bar (every screen except the player)
 Wordmark PLAZA (Michroma) with the version under it · one pill holding eight view icons (Home, Creators, Genres, By length, Music | Random 10,
-Tonight's bill, One at a time; active shows its name) · Québec flag toggle · B/W toggle · update button (always there: check; green 5 s = up
+Tonight's bill, One at a time; active shows its name) · volume fader (also top right over a playing video) · Québec flag toggle · B/W toggle · update button (always there: check; green 5 s = up
 to date; maroon pulsing = install; blue = restart).
 
 ## Changes from the audit to apply to the screens

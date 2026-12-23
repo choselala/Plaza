@@ -18,6 +18,8 @@ final class PlayerModel {
     var toast: String?
     let player = AVPlayer()
     private var observer: Any?
+    private var top: TopQualityAsset?       // the player holds its delegate weakly
+    private var watchdog: Task<Void, Never>?
     private var stopped = false
 
     /// Patreon, Substack and Podcasts. Returns the video to play instead when a post links to YouTube or Vimeo.
@@ -26,11 +28,13 @@ final class PlayerModel {
         do {
             switch try await MemberLibrary.resolve(item) {
             case .other(let o): return o
-            case .asset(let asset):
-                let length = try await asset.load(.duration).seconds
+            case .asset(let asset, let headers, let options):
+                await load(asset, headers: headers, options: options, pick: item.kind != .audio && MemberLibrary.isPlaylist(asset.url))
+                var known = try? await top?.asset.load(.duration).seconds
+                if known == nil { known = try await asset.load(.duration).seconds }
+                let length = known ?? 0
                 guard !stopped else { return nil }
                 if length.isFinite, length > 0 { duration = length }
-                player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
                 observe()
                 if let at = resumeAt, at > 5 { await player.seek(to: CMTime(seconds: at, preferredTimescale: 600)); position = at }
                 guard !stopped else { return nil }
@@ -57,9 +61,10 @@ final class PlayerModel {
                 r = try await engine.resolve(item.sourceID, cookies: jar)
             }
             if case .split = r.stream, let jar, let signed = try? await engine.resolve(item.sourceID, cookies: jar) { r = signed }
-            let url: URL
+            let url: URL, isHLS: Bool
             switch r.stream {
-            case .hls(let u), .progressive(let u): url = u
+            case .hls(let u): url = u; isHLS = true
+            case .progressive(let u): url = u; isHLS = false
             case .split: state = .failed("This video needs the second player engine (coming in milestone 4)."); return
             }
             chapters = r.chapters
@@ -69,7 +74,9 @@ final class PlayerModel {
                 chapters = await segs.filter { $0.actionType == "chapter" }
                     .map { YtDlp.Chapter(title: $0.description ?? "", start: $0.start, end: $0.end) }
             }
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            guard !stopped else { return }
+            await load(AVURLAsset(url: url), pick: isHLS)
+            guard !stopped else { return }
             observe()
             if let at = resumeAt, at > 5 { await player.seek(to: CMTime(seconds: at, preferredTimescale: 600)); position = at }
             player.play()
@@ -77,6 +84,32 @@ final class PlayerModel {
             state = .playing
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Loads the highest resolution only. If this Mac can't play it, or the connection can't keep up, the player goes
+    /// back to the whole stream and picks for itself.
+    private func load(_ asset: AVURLAsset, headers: [String: String] = [:], options: [String: Any] = [:], pick: Bool) async {
+        top = pick ? await TopQualityAsset.make(asset.url, headers: headers, options: options) : nil
+        guard !stopped else { return }
+        let item = AVPlayerItem(asset: top?.asset ?? asset)
+        player.replaceCurrentItem(with: item)
+        guard top != nil else { return }
+        watchdog = Task { [weak self] in
+            var waited = 0.0         // fades while it plays, so jumping around never adds up to "slow"
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.player.currentItem === item else { return }
+                if self.isPlaying, self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate { waited += 1 } else { waited = max(0, waited - 0.25) }
+                guard item.status == .failed || waited >= 8 else { continue }
+                let at = self.player.currentTime(), slow = item.status != .failed
+                self.top = nil
+                self.player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+                if at.isValid, at.seconds > 1 { await self.player.seek(to: at) }
+                if self.isPlaying { self.player.play() }
+                if slow { self.flash("Slow connection · quality on automatic") }
+                return
+            }
         }
     }
 
@@ -104,6 +137,8 @@ final class PlayerModel {
 
     func stop() {
         stopped = true
+        watchdog?.cancel()
+        top = nil
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
         player.pause()
@@ -157,12 +192,14 @@ struct PlayerScreen: View {
                             .background(Theme.bg.opacity(0.85), in: Capsule())
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
+                    PlayerVolume()
                 }
                 Spacer()
                 ControlsBar(pm: pm)
             }
             .padding(24)
         }
+        .onChange(of: app.gain, initial: true) { pm.player.volume = Float(app.gain) }
         .task {
             guard item.source != .youtube else { return await pm.start(item, resumeAt: app.resumePoint(item)) }
             if let other = await pm.startMember(item, resumeAt: app.resumePoint(item)), app.playing == item { app.playing = other }
@@ -176,6 +213,8 @@ struct PlayerScreen: View {
         }
         .onDisappear { if pm.state == .playing { app.record(item, position: pm.position, duration: pm.duration) }; pm.stop() }
         .onExitCommand { close() }
+        .onKeyPress(.upArrow) { app.setVolume(app.volume + 0.05); return .handled }
+        .onKeyPress(.downArrow) { app.setVolume(app.volume - 0.05); return .handled }
         .onKeyPress(.space) { pm.toggle(); return .handled }
         .onKeyPress(.leftArrow) { pm.jump(-10); return .handled }
         .onKeyPress(.rightArrow) { pm.jump(10); return .handled }
