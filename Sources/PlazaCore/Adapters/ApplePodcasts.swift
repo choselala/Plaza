@@ -92,12 +92,14 @@ public enum ApplePodcasts {
         init(_ db: OpaquePointer, episode e: Set<String>) throws {
             let m = try columns(db, "ZMTMEDIAENCLOSURE")
             if m.isSuperset(of: ["Z_PK", "ZEPISODE", "ZREMOTEURL"]) {
+                // PSUB: only for the show's paying subscribers, through Apple's own player.
+                let playable = "x.ZREMOTEURL LIKE 'http%'" + (m.contains("ZPRICETYPE") ? " AND IFNULL(x.ZPRICETYPE, '') <> 'PSUB'" : "")
+                let any = "(SELECT MIN(x.Z_PK) FROM ZMTMEDIAENCLOSURE x WHERE x.ZEPISODE = e.Z_PK AND \(playable))"
+                // The chosen file first. Not as an ORDER BY on the episode's column: some SQLite versions refuse that.
+                let id = e.contains("ZCURRENTMEDIAENCLOSURE")
+                    ? "COALESCE((SELECT x.Z_PK FROM ZMTMEDIAENCLOSURE x WHERE x.Z_PK = e.ZCURRENTMEDIAENCLOSURE AND \(playable)), \(any))" : any
                 func pick(_ c: String) -> String {
-                    guard m.contains(c) else { return "NULL" }
-                    // PSUB: only for the show's paying subscribers, through Apple's own player.
-                    let free = m.contains("ZPRICETYPE") ? "AND IFNULL(m.ZPRICETYPE, '') <> 'PSUB'" : ""
-                    let chosen = e.contains("ZCURRENTMEDIAENCLOSURE") ? "m.Z_PK = e.ZCURRENTMEDIAENCLOSURE DESC," : ""
-                    return "(SELECT m.\(c) FROM ZMTMEDIAENCLOSURE m WHERE m.ZEPISODE = e.Z_PK AND m.ZREMOTEURL LIKE 'http%' \(free) ORDER BY \(chosen) m.Z_PK LIMIT 1)"
+                    m.contains(c) ? "(SELECT m.\(c) FROM ZMTMEDIAENCLOSURE m WHERE m.Z_PK = \(id))" : "NULL"
                 }
                 address = pick("ZREMOTEURL"); duration = pick("ZDURATION"); kinds = pick("ZMEDIAKINDSSTRING")
             } else if e.contains("ZENCLOSUREURL") {
