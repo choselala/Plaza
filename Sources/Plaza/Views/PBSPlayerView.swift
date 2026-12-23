@@ -37,7 +37,7 @@ struct PBSPlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if opened, let page = PBS.videoURL(item.sourceID) {
-                PBSWebView(page: page, startAt: app.resumePoint(item), gain: app.gain, rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0)
+                PBSWebView(page: page, startAt: app.resumePoint(item), gain: app.gain, rules: rules, model: pm).opacity(pm.playing && pm.problem == nil ? 1 : 0).ignoresSafeArea()
             }
             if let why = pm.problem {
                 VStack(spacing: 14) {
@@ -68,7 +68,7 @@ struct PBSPlayerScreen: View {
         .onDisappear { save() }
     }
 
-    private func openPage() { app.pbsPage = PBS.videoURL(item.sourceID); app.showingPBS = true; app.playing = nil }
+    private func openPage() { app.sitePage = PBS.videoURL(item.sourceID); app.site = .pbs; app.playing = nil }
     private func save() { if pm.position > 0 { app.record(item, position: pm.position, duration: pm.duration) } }
 }
 
@@ -80,6 +80,7 @@ final class PBSPlayerModel: Playback {
     var chapters: [YtDlp.Chapter] = []
     var scrub: Double?
     var subtitles: Bool?
+    var aspect: Double?
     var ended = false
     var position: Double = 0
     var duration: Double = 0
@@ -139,7 +140,7 @@ private struct PBSWebView: NSViewRepresentable {
       const s = document.createElement("style");
       s.textContent = `html,body{background:#000!important;overflow:hidden!important}
         body *{visibility:hidden!important}
-        :has(iframe[name="player"]){transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;container-type:normal!important;overflow:visible!important}
+        :has(iframe[name="player"]){transform:none!important;translate:none!important;rotate:none!important;scale:none!important;filter:none!important;perspective:none!important;contain:none!important;backdrop-filter:none!important;will-change:auto!important;container-type:normal!important;overflow:visible!important}
         iframe[name="player"]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;border:0!important;z-index:2147483647!important}`;
       document.documentElement.append(s);
     }
@@ -150,7 +151,7 @@ private struct PBSWebView: NSViewRepresentable {
         """
         if (location.host === "player.pbs.org" && window !== window.top) {
           const texts = v => v ? [...v.textTracks].filter(t => t.kind === "captions" || t.kind === "subtitles") : [];
-          const say = (event, v) => webkit.messageHandlers.pbs.postMessage({event, paused: !v || v.paused, subtitles: texts(v).length ? texts(v).some(t => t.mode === "showing") : null, position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0});
+          const say = (event, v) => webkit.messageHandlers.pbs.postMessage({event, paused: !v || v.paused, subtitles: texts(v).length ? texts(v).some(t => t.mode === "showing") : null, position: v ? v.currentTime : 0, duration: v && isFinite(v.duration) ? v.duration : 0, shape: v && v.videoHeight ? v.videoWidth / v.videoHeight : 0});
           const s = document.createElement("style");
           s.textContent = ".vjs-control-bar,.vjs-big-play-button,.vjs-title-bar,.vjs-dock-text,.vjs-dock-shelf{display:none!important}";
           document.documentElement.append(s);
@@ -198,6 +199,7 @@ private struct PBSWebView: NSViewRepresentable {
             model.position = m["position"] as? Double ?? model.position
             if let p = m["paused"] as? Bool { model.isPlaying = !p }
             model.subtitles = m["subtitles"] as? Bool
+            if let a = m["shape"] as? Double, a > 0, abs(a - (model.aspect ?? 0)) > 0.005 { model.aspect = a }
             if let d = m["duration"] as? Double, d > 0 { model.duration = d }
             switch m["event"] as? String {
             case "playing", "time": model.playing = true; model.problem = nil

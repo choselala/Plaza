@@ -26,8 +26,12 @@ final class SiteSession {
                                       signIn: "https://substack.com/sign-in")
     static let pbs = SiteSession(.pbs, id: "6B0B6B0E-3C1D-4E55-9C0A-504253504201", origin: "https://www.pbs.org",
                                  signIn: "https://account.pbs.org/accounts/")
+    /// Only its own site inside Plaza (`SiteScreen`): Kanopy's terms rule out automated reading, and every play spends a
+    /// ticket, so Plaza never asks it for lists and never starts a film.
+    static let kanopy = SiteSession(.kanopy, id: "6B0B6B0E-3C1D-4E55-9C0A-4B414E4F5001", origin: "https://www.kanopy.com",
+                                    signIn: "https://www.kanopy.com/en/banq/login")      // Adam's library, BAnQ
     static func of(_ s: Source) -> SiteSession? {
-        switch s { case .patreon: return patreon; case .substack: return substack; case .pbs: return pbs; default: return nil }
+        switch s { case .patreon: return patreon; case .substack: return substack; case .pbs: return pbs; case .kanopy: return kanopy; default: return nil }
     }
 
     let source: Source

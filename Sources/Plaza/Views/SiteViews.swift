@@ -19,7 +19,7 @@ struct SiteWebView: NSViewRepresentable {
         c.websiteDataStore = session.store
         c.preferences.isElementFullscreenEnabled = true
         if let rules { c.userContentController.add(rules) }
-        if session.source == .pbs { c.applicationNameForUserAgent = PBSBlocker.browserName }
+        if session.source.usesSitePlayer { c.applicationNameForUserAgent = PBSBlocker.browserName }
         let v = WKWebView(frame: .zero, configuration: c)
         v.uiDelegate = context.coordinator
         v.navigationDelegate = context.coordinator
@@ -124,26 +124,42 @@ struct SignInSheet: View {
     }
 }
 
-/// PBS in its own player (audit finding 5): Adam's list on pbs.org, inside Plaza's window.
-struct PBSScreen: View {
+/// A source's own site inside Plaza's window: PBS (audit finding 5) and Kanopy.
+struct SiteScreen: View {
     @Environment(AppModel.self) private var app
+    let session: SiteSession
     @State private var address: URL?
     @State private var rules: WKContentRuleList?
     @State private var ready = false
-    static let myList = URL(string: "https://www.pbs.org/my-list/shows/")!
+
+    /// Kanopy opens on its sign-in page until its own home has been reached from there (`arrived`).
+    private var first: URL {
+        if session.source == .pbs { return URL(string: "https://www.pbs.org/my-list/shows/")! }
+        return session.isConnected ? URL(string: "https://www.kanopy.com/en/banq/frontpage")! : session.signInURL
+    }
+    /// Only the address is read. The sign-in page, or BAnQ's welcome page, means Kanopy has ended the session.
+    private func arrived(_ u: URL) {
+        address = u
+        guard session.source == .kanopy, u.host == "www.kanopy.com" else { return }
+        if u.path.hasSuffix("/login") || u.path.hasSuffix("/banq") { session.isConnected = false } else if u.path.hasSuffix("/frontpage") { session.isConnected = true }
+    }
+    private var hint: String {
+        session.source == .pbs ? "Passport plays only on a U.S. or Canada connection"
+            : "Sign in with email and password, not Google · playing a film uses your library's tickets"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                RoundIcon(symbol: "chevron.left", size: 36) { app.showingPBS = false; app.pbsPage = nil }.help("Back to Plaza")
-                Text("PBS Passport").font(Theme.display(14)).foregroundStyle(Theme.text)
+                RoundIcon(symbol: "chevron.left", size: 36) { app.site = nil; app.sitePage = nil }.help("Back to Plaza")
+                Text(session.source.displayName).font(Theme.display(14)).foregroundStyle(Theme.text)
                 Text(address?.host ?? "").font(Theme.body(12)).foregroundStyle(Theme.muted)
                 Spacer()
-                Text("Passport plays only on a U.S. or Canada connection").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                Text(hint).font(Theme.body(12)).foregroundStyle(Theme.muted)
             }
             .padding(.horizontal, 28).padding(.top, 14).frame(height: 68)
-            if ready { SiteWebView(session: .pbs, url: app.pbsPage ?? Self.myList, rules: rules) { u, _ in address = u } } else { Spacer() }
+            if ready { SiteWebView(session: session, url: app.sitePage ?? first, rules: rules) { u, _ in arrived(u) } } else { Spacer() }
         }
-        .task { rules = await PBSBlocker.rules(); ready = true }
+        .task { if session.source == .pbs { rules = await PBSBlocker.rules() }; ready = true }
     }
 }

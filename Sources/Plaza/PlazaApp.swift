@@ -16,9 +16,10 @@ struct PlazaApp: App {
                 .environment(model)
                 .environment(updater)
                 .preferredColorScheme(.dark)
-                .frame(minWidth: 1100, minHeight: 720)
+                .frame(minWidth: model.videoShape == nil ? 1100 : 560, minHeight: model.videoShape == nil ? 720 : 240)
+                .background(WindowFit(aspect: model.videoShape))
                 .task {
-                    updater.isIdle = { model.playing == nil && !model.showingPBS }
+                    updater.isIdle = { model.playing == nil && model.site == nil }
                     updater.start()
                     // Warm the engine once so the first play isn't a cold start (spike finding).
                     Task.detached(priority: .background) { if let y = try? await YtDlp.current() { await y.warmUp() } }
@@ -58,8 +59,8 @@ struct ContentView: View {
                 PBSPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing {
                 PlayerScreen(item: item).id(item.id).transition(.opacity)       // no top bar, no Québec flag during playback
-            } else if model.showingPBS {
-                PBSScreen().transition(.opacity)
+            } else if let s = model.site, let session = SiteSession.of(s) {
+                SiteScreen(session: session).id(s).transition(.opacity)
             } else {
                 VStack(spacing: 0) {
                     TopBar()
@@ -78,7 +79,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: model.playing)
-        .animation(.easeInOut(duration: 0.3), value: model.showingPBS)
+        .animation(.easeInOut(duration: 0.3), value: model.site)
     }
 }
 

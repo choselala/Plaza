@@ -16,6 +16,8 @@ import SwiftUI
     /// Nil when there are none.
     var subtitles: Bool? { get }
     var hasPiP: Bool { get }
+    /// The picture's width ÷ height, once known.
+    var aspect: Double? { get }
     var toast: String? { get }
     func toggle()
     func seek(to s: Double)
@@ -79,6 +81,11 @@ struct PlayerChrome<Extra: View>: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .allowsHitTesting(false)
             }
+            Color.clear.allowsHitTesting(false)
+                .onChange(of: pm.aspect, initial: true) {
+                    // Until the next video's shape is known the window keeps the last one.
+                    if item.kind == .audio { app.videoShape = nil } else if let a = pm.aspect, a > 0.3, a < 4 { app.videoShape = a }
+                }
             PlayerInput(controls: $controls, mayHide: bar && pm.started,
                         actions: PlayerActions(toggle: { pm.toggle() }, jump: { pm.jump($0) },
                                                volume: { app.setVolume(app.volume + $0) }, close: close))
