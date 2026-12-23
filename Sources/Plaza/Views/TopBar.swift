@@ -53,6 +53,7 @@ struct TopBar: View {
         }
         .padding(.horizontal, 28)
         .frame(height: 68)
+        .background(TitleBarArea().ignoresSafeArea())
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }

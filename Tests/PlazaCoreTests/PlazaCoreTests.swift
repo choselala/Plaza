@@ -349,3 +349,16 @@ final class TopQualityTests: XCTestCase {
         XCTAssertNil(TopQuality.master("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\naudio.m3u8\n", base: base) { _ in true })
     }
 }
+
+final class ChapterStepsTests: XCTestCase {
+    func testSteps() {
+        let c = [0.0, 60, 120]
+        XCTAssertEqual(ChapterSteps.next(c, from: 10), 60)
+        XCTAssertEqual(ChapterSteps.next(c, from: 60), 120)
+        XCTAssertNil(ChapterSteps.next(c, from: 130))
+        XCTAssertEqual(ChapterSteps.previous(c, from: 90), 60)
+        XCTAssertEqual(ChapterSteps.previous(c, from: 61), 0)
+        XCTAssertEqual(ChapterSteps.previous(c, from: 1), 0)
+        XCTAssertNil(ChapterSteps.previous([], from: 5))
+    }
+}

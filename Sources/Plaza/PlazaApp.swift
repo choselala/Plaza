@@ -8,7 +8,7 @@ struct PlazaApp: App {
     @State private var model = AppModel()
     @State private var updater = Updater()
 
-    init() { AppLog.start(); Theme.registerFonts() }
+    init() { AppLog.start(); Theme.registerFonts(); TitleBarZoom.install() }
 
     var body: some Scene {
         WindowGroup("Plaza") {
@@ -53,7 +53,7 @@ struct ContentView: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if let item = model.playing, item.source == .vimeo {
-                VimeoPlayerScreen(item: item).transition(.opacity)
+                VimeoPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing, item.source == .pbs {
                 PBSPlayerScreen(item: item).id(item.id).transition(.opacity)
             } else if let item = model.playing {
@@ -90,7 +90,7 @@ struct MenuBarMini: View {
         ForEach(model.newSinceLastOpen.prefix(5)) { i in
             Button("\(i.creator) — \(i.title.prefix(48))") {
                 NSApp.activate()
-                model.play(i)
+                model.play(i, in: model.newSinceLastOpen)
             }
         }
         Divider()

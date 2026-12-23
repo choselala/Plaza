@@ -30,7 +30,7 @@ struct MusicView: View {
                 }
                 ForEach(model.musicPools, id: \.title) { p in
                     Shelf(title: MusicPlaylists.shortTitle(p.title)) {
-                        ForEach(p.items) { CardView(item: $0, width: model.cardWidth) }
+                        ForEach(p.items) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, p.items)
                     }
                 }
             }

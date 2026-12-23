@@ -64,7 +64,7 @@ public struct Vimeo: Sendable {
               p.dropFirst().allSatisfy({ $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
         var c = URLComponents(string: "https://player.vimeo.com/video/\(n)")
         c?.queryItems = (p.count > 1 ? [URLQueryItem(name: "h", value: p[1])] : [])
-            + [("autoplay", "1"), ("dnt", "1"), ("title", "0"), ("byline", "0"), ("portrait", "0")].map { URLQueryItem(name: $0.0, value: $0.1) }
+            + [("autoplay", "1"), ("controls", "0"), ("dnt", "1"), ("title", "0"), ("byline", "0"), ("portrait", "0")].map { URLQueryItem(name: $0.0, value: $0.1) }
         if let startAt, startAt > 5 { c?.fragment = "t=\(Int(startAt))s" }
         return c?.url
     }

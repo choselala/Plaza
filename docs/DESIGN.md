@@ -52,7 +52,9 @@ to date; maroon pulsing = install; blue = restart).
   For YouTube the fix panel shows two buttons instead: "Open Safari to sign in" and "Recheck".
 - P04: a source can be in four states, not two: OK, Needs you (session), Being fixed (engine), Membership/geo
   (e.g. "PBS needs a U.S. or Canada connection").
-- P01: PBS plays in PBS's own player inside Plaza (DRM), so the native player chrome does not apply to PBS. It fills Plaza's viewer, with Plaza's back button and title (2026-12-23).
+- P01: one control bar for every source, PBS and Vimeo included (decision 21): previous/next in the list, previous/next chapter, back/ahead 10 s,
+  play, time (click: time left), subtitles where there are any, picture in picture (not on PBS or Vimeo). The progress bar can be dragged.
+  Controls fade after 2 s without the mouse. Space or right-click: pause · double-click: full screen · Esc: one step back (2026-12-23).
 - P01: the download button appears only for Patreon, Substack and podcast items.
 - P05: add a "Play YouTube in the official player" switch (Settings → Viewing) and show the Full Disk Access state
   with an "Open Settings" button.
