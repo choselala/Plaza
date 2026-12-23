@@ -407,4 +407,34 @@ final class FitFrameTests: XCTestCase {
         let edge = FitFrame.place(CGSize(width: 1440, height: 900), around: CGRect(x: 1500, y: 40, width: 400, height: 225), screen: screen)
         XCTAssertTrue(screen.contains(edge))
     }
+
+    func testSearch() {
+        func item(_ id: String, _ title: String, _ creator: String, _ day: Double = 0, list: String? = nil) -> Item {
+            var i = Item(source: .youtube, sourceID: id, title: title, creator: creator, published: Date(timeIntervalSince1970: day * 86400))
+            if let list { i.playlists = [list] }
+            return i
+        }
+        let x = SearchIndex([
+            item("a", "Noël à Montréal", "Télé-Québec", 1), item("b", "Adam’s Workshop", "Tested", 2), item("c", "The Martyr", "Someone", 3),
+            item("d", "Art of the Cut", "Films", 1), item("e", "Talk", "Art House", 9), item("a", "Noël à Montréal", "Télé-Québec", 1, list: "Holidays"),
+        ])
+        func ids(_ q: String) -> [String] { x.search(q).map(\.sourceID) }
+        XCTAssertEqual(x.count, 5)
+        XCTAssertEqual(ids("noel mont"), ["a"])             // accents don't matter, words may be unfinished
+        XCTAssertEqual(ids("QUEBEC noël"), ["a"])           // title and creator together, in any order
+        XCTAssertEqual(ids("adams"), ["b"]); XCTAssertEqual(ids("adam's"), ["b"])
+        XCTAssertEqual(ids("art"), ["d", "e", "c"])         // start of a title word, then creator, then inside a word
+        XCTAssertEqual(ids("holid"), ["a"])                 // a playlist's name
+        XCTAssertEqual(ids("zzz"), []); XCTAssertEqual(ids("  -"), [])
+    }
+
+    func testSearchIsInstant() {
+        let words = ["night", "film", "history", "Montréal", "studio", "kitchen", "radio", "piano", "garden", "winter"]
+        let x = SearchIndex((0..<20_000).map { n in
+            Item(source: .youtube, sourceID: "\(n)", title: (0..<7).map { words[(n / 7 + $0 * n) % 10] }.joined(separator: " ") + " \(n)", creator: "Channel \(n % 300)")
+        })
+        let t = Date()
+        for q in ["n", "ni", "nig", "night f", "night film", "1999", "zzz"] { _ = x.search(q) }
+        XCTAssertLessThan(Date().timeIntervalSince(t) / 7, 0.25)        // debug build; the app itself is many times faster
+    }
 }

@@ -28,7 +28,6 @@ struct RowPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
     let row: HomeRow
-    private let gap: CGFloat = 22
 
     var body: some View {
         @Bindable var model = model
@@ -52,24 +51,40 @@ struct RowPage: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                GeometryReader { g in
-                    // About half as big again as on Home, fitted so each line fills the window.
-                    let room = g.size.width - 56
-                    let count = max(1, Int(((room + gap) / (model.cardWidth * 1.5 + gap)).rounded()))
-                    let width = max(100, (room - gap * CGFloat(count - 1)) / CGFloat(count))
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap, alignment: .top), count: count), spacing: 28) {
-                            ForEach(items) { CardView(item: $0, width: width, large: true) }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 28)
-                    }
-                    .scrollPosition(id: $model.rowSpot, anchor: .top)
-                }
+                TileGrid(items: items, spot: $model.rowSpot)
                 .environment(\.playQueue, row == .source(.kanopy) ? [] : items)     // no Next into another ticket
             }
         }
         .background(Theme.bg)
+    }
+}
+
+/// Tiles that fill the width and scroll down. `spot` is the card at the top, kept by whoever shows the grid.
+struct TileGrid: View {
+    @Environment(AppModel.self) private var model
+    let items: [Item]
+    /// How much bigger than on Home, about: each line is fitted to the window.
+    var scale: Double = 1.5
+    @Binding var spot: String?
+    var showSource = false
+    private let gap: CGFloat = 22
+
+    var body: some View {
+        GeometryReader { g in
+            let room = g.size.width - 56
+            let count = max(1, Int(((room + gap) / (model.cardWidth * scale + gap)).rounded()))
+            let width = max(100, (room - gap * CGFloat(count - 1)) / CGFloat(count))
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap, alignment: .top), count: count), spacing: 28) {
+                    ForEach(items) { i in
+                        CardView(item: i, width: width, subtitle: showSource ? "\(i.creator) · \(i.source.displayName)" : nil, large: !showSource)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 28)
+            }
+            .scrollPosition(id: $spot, anchor: .top)
+        }
     }
 }
 

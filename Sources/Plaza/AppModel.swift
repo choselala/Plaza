@@ -38,6 +38,36 @@ final class AppModel {
     func open(_ r: HomeRow) { rowSpot = nil; withAnimation(.easeInOut(duration: 0.25)) { row = r } }
     func closeRow() { withAnimation(.easeInOut(duration: 0.25)) { row = nil } }
 
+    // Search: over everything already on this Mac, on every keystroke.
+    var query = "" { didSet { if query != oldValue { search() } } }
+    private(set) var results: [Item] = []
+    private(set) var searching = false
+    var searchSpot: String?
+    /// Goes up when ⌘F asks for the field.
+    var searchAsked = 0
+    @ObservationIgnored private var index = SearchIndex()
+    @ObservationIgnored private var indexing: Task<Void, Never>?
+    private func search() {
+        let on = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        searchSpot = nil
+        results = on ? index.search(query) : []
+        if searching != on { searching = on }
+    }
+    /// Rebuilds the index off the main thread a moment after a list changed.
+    private func reindex() {
+        indexing?.cancel()
+        indexing = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            let all = subscriptions + savedForLater + allWatchLater + vimeoFeed + Source.allCases.flatMap { members[$0]?.items ?? [] }
+                + allPools.flatMap(\.items) + spots.values.map(\.item)
+            let new = await Task.detached(priority: .userInitiated) { SearchIndex(all) }.value
+            guard !Task.isCancelled else { return }
+            index = new
+            if searching { results = new.search(query) }
+        }
+    }
+
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {
         didSet { UserDefaults.standard.set(greyscale, forKey: "greyscale") }
@@ -64,10 +94,10 @@ final class AppModel {
     var watched: Set<String> = []
 
     // Library: live YouTube when connected (cached in library.json), demo items otherwise.
-    var subscriptions: [Item] = DemoLibrary.subscriptions
-    var watchLater: [Item] = DemoLibrary.watchLater
+    var subscriptions: [Item] = DemoLibrary.subscriptions { didSet { reindex() } }
+    var watchLater: [Item] = DemoLibrary.watchLater { didSet { reindex() } }
     var randomTen: [Item] = DemoLibrary.randomTen
-    var pools: [LibrarySnapshot.Pool] = []
+    var pools: [LibrarySnapshot.Pool] = [] { didSet { reindex() } }
     var isLive = false
     var refreshing = false
     var lastFetched: Date?
@@ -107,13 +137,13 @@ final class AppModel {
     var watchLaterProblem: String?
 
     // Vimeo: its own small cache, so either service can fail without touching the other's shelf.
-    var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache()
+    var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache() { didSet { reindex() } }
     var vimeoError: String?
     private var vimeoRefreshing = false
     var vimeoFeed: [Item] { vimeo?.feed ?? [] }
 
     // Patreon, Substack, PBS, Podcasts and Kanopy, each with its own cache and its own error.
-    var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches()
+    var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches() { didSet { reindex() } }
     var memberErrors: [Source: String] = [:]
     private var memberBusy: Set<Source> = []
 
@@ -127,6 +157,7 @@ final class AppModel {
     init() {
         UserDefaults.standard.set(Date(), forKey: "lastOpen")
         if let snap = LiveLibrary.loadCache() { apply(snap) }
+        reindex()
         Task { await refresh() }
     }
 

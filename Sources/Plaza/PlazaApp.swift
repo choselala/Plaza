@@ -29,6 +29,9 @@ struct PlazaApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
+            CommandGroup(after: .textEditing) {
+                Button("Search Plaza") { model.searchAsked += 1 }.keyboardShortcut("f").disabled(model.playing != nil || model.site != nil)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Refresh Library") { Task { await model.refresh(force: true) } }.keyboardShortcut("r")
             }
@@ -82,6 +85,9 @@ struct ContentView: View {
                         }
                     }
                     .transition(.opacity)
+                    // What was on screen stays underneath, so clearing the search finds it as it was.
+                    .opacity(model.searching ? 0 : 1).disabled(model.searching).accessibilityHidden(model.searching)
+                    .overlay { if model.searching { SearchResults() } }
                 }
             }
         }
