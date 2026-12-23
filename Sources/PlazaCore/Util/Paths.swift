@@ -8,6 +8,8 @@ public enum Paths {
     public static var support: URL {
         AppPaths(appName: "Plaza").support
     }
+    /// Adam's own decisions, shared by his Macs: nothing secret, no addresses.
+    public static var shared: URL { AppPaths.iCloudClaude.appendingPathComponent("Apps/Plaza/data", isDirectory: true) }
     public static var engineRoot: URL { support.appendingPathComponent("engine", isDirectory: true) }
     public static var currentEngine: URL { engineRoot.appendingPathComponent("current", isDirectory: true) }
     public static var cache: URL {

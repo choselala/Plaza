@@ -8,13 +8,14 @@ struct CardView: View {
     let item: Item
     var width: CGFloat
     var subtitle: String? = nil
+    var large = false
     @Environment(\.playQueue) private var queue
     @State private var hover = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                Thumbnail(item: item)
+                Thumbnail(item: item, large: large)
                     .frame(width: width, height: width * 9 / 16)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                     .saturation(model.greyscale && !hover ? 0 : 1)
@@ -53,6 +54,11 @@ struct CardView: View {
         .contextMenu {
             Button("Save to Watch later", systemImage: "clock") { model.saveForLater(item) }
             Button("Mark as watched", systemImage: "checkmark") { model.watched.insert(item.id) }
+            if let c = model.creator(of: item) {
+                Button("Go to \(c.name)", systemImage: "person.crop.circle") { model.open(c) }
+            } else if Creators.sources.contains(item.source), !item.creator.isEmpty {
+                Button("Add “\(item.creator)” to Creators", systemImage: "person.crop.circle.badge.plus") { model.addCreator(item) }
+            }
             Divider()
             if let u = item.pageURL {
                 Button("Copy link", systemImage: "link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(u.absoluteString, forType: .string) }
@@ -72,7 +78,14 @@ struct Thumbnail: View {
     let url: URL?
     var podcast = false         // square covers: shown whole, with a waveform when there is none
     init(url: URL?) { self.url = url }
-    init(item: Item) { url = item.thumbnail; podcast = item.source == .podcasts }
+    /// `large` swaps in YouTube's biggest picture once it's there. Not every video has one, and YouTube then sends a grey
+    /// picture with its 404, so the answer's status decides.
+    init(item: Item, large: Bool = false) {
+        url = item.thumbnail; podcast = item.source == .podcasts
+        if large, item.source == .youtube { big = URL(string: "https://i.ytimg.com/vi/\(item.sourceID)/maxresdefault.jpg") }
+    }
+    private var big: URL?
+    @State private var sharp: NSImage?
     var body: some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
             switch phase {
@@ -82,6 +95,12 @@ struct Thumbnail: View {
                 Rectangle().fill(Theme.card)
                     .overlay { if podcast { Image(systemName: "waveform").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.muted) } }
             }
+        }
+        .overlay { if let sharp { Image(nsImage: sharp).resizable().aspectRatio(contentMode: .fill).transition(.opacity) } }
+        .task(id: big) {
+            guard let big, sharp == nil, let (d, a) = try? await URLSession.shared.data(from: big),
+                  (a as? HTTPURLResponse)?.statusCode == 200, let i = NSImage(data: d) else { return }
+            withAnimation(.easeOut(duration: 0.2)) { sharp = i }
         }
     }
 }

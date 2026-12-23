@@ -24,11 +24,12 @@ public enum ApplePodcasts {
             .appendingPathComponent("Library/Group Containers/243LU875E5.groups.com.apple.podcasts/Documents/MTLibrary.sqlite")
     }
 
-    public struct Library: Sendable { public let shows: Int; public let items: [Item] }
+    public struct Library: Sendable { public let shows: Int; public let items: [Item]; public var pictures: [String: URL] = [:] }
 
     /// Each followed show's latest episode, newest first, then the older ones: an hourly show can't fill the row.
     /// Subscriber-only episodes have no address Plaza can play, so they are left out.
-    public static func library(perShow: Int = 10, at url: URL = libraryURL) throws -> Library {
+    /// `only` reads just the shows with these names.
+    public static func library(perShow: Int = 10, only: [String]? = nil, at url: URL = libraryURL) throws -> Library {
         try withCopy(of: url) { db in
             let p = try columns(db, "ZMTPODCAST"), e = try columns(db, "ZMTEPISODE")
             let missing = ["Z_PK", "ZTITLE", "ZSUBSCRIBED"].filter { !p.contains($0) }.map { "show \($0)" }
@@ -51,7 +52,9 @@ public enum ApplePodcasts {
                   WHERE address LIKE 'http%')
                 WHERE n <= \(max(1, perShow)) ORDER BY n = 1 DESC, pub DESC
                 """)
-            return Library(shows: shows, items: found.compactMap { r in
+            var pictures: [String: URL] = [:]
+            for r in found { if let n = r[4], pictures[n] == nil { pictures[n] = r[7...8].lazy.compactMap { $0.flatMap(artwork) }.first } }
+            return Library(shows: shows, items: found.filter { r in only.map { $0.contains(r[4] ?? "") } ?? true }.compactMap { r in
                 guard let id = r[0], let title = r[1] else { return nil }
                 let seconds = r[3].flatMap(Double.init) ?? 0
                 let ext = r[5].flatMap(URL.init(string:))?.pathExtension.lowercased() ?? ""
@@ -59,7 +62,7 @@ public enum ApplePodcasts {
                             published: r[2].flatMap(Double.init).map(Date.init(timeIntervalSinceReferenceDate:)),
                             duration: seconds > 0 ? seconds : nil, kind: r[9]?.lowercased().contains("video") == true || ["mp4", "m4v", "mov"].contains(ext) ? .video : .audio,
                             thumbnail: r[6...8].lazy.compactMap { $0.flatMap(artwork) }.first)
-            })
+            }, pictures: pictures)
         }
     }
 

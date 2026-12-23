@@ -29,6 +29,9 @@ struct PlazaApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
+            CommandGroup(after: .textEditing) {
+                Button("Search Plaza") { model.searchAsked += 1 }.keyboardShortcut("f").disabled(model.playing != nil || model.site != nil)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Refresh Library") { Task { await model.refresh(force: true) } }.keyboardShortcut("r")
             }
@@ -68,7 +71,18 @@ struct ContentView: View {
                     TopBar()
                     Group {
                         switch model.mode {
-                        case .home: HomeView()
+                        case .home:
+                            ZStack {
+                                // Home stays underneath, so Back finds it where it was.
+                                HomeView().opacity(model.row == nil ? 1 : 0).allowsHitTesting(model.row == nil).accessibilityHidden(model.row != nil)
+                                if let r = model.row { RowPage(row: r).id(r).transition(.opacity) }
+                            }
+                        case .creators:
+                            let open = model.creators.first { $0.id == model.creatorOpen }
+                            ZStack {
+                                CreatorsView().opacity(open == nil ? 1 : 0).disabled(open != nil).accessibilityHidden(open != nil)
+                                if let open { CreatorPage(creator: open).id(open.id).transition(.opacity) }
+                            }
                         case .random: RandomTenView()
                         case .length: LengthView()
                         case .music: MusicView()
@@ -77,6 +91,9 @@ struct ContentView: View {
                         }
                     }
                     .transition(.opacity)
+                    // What was on screen stays underneath, so clearing the search finds it as it was.
+                    .opacity(model.searching ? 0 : 1).disabled(model.searching).accessibilityHidden(model.searching)
+                    .overlay { if model.searching { SearchResults() } }
                 }
             }
         }

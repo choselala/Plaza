@@ -1,7 +1,7 @@
 import SwiftUI
 import PlazaCore
 
-/// PLAZA wordmark · view switcher in one pill · volume · Québec · B/W · update button.
+/// PLAZA wordmark · search · view switcher in one pill · volume · Québec · B/W · update button.
 struct TopBar: View {
     @Environment(AppModel.self) private var model
     @Environment(Updater.self) private var updater
@@ -9,9 +9,12 @@ struct TopBar: View {
     var body: some View {
         @Bindable var model = model
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 20) {
+              VStack(alignment: .leading, spacing: 1) {
                 Text("PLAZA").font(Theme.display(18)).tracking(3).foregroundStyle(Theme.text)
-                Text(updater.versionText).font(Theme.body(11)).foregroundStyle(Theme.color(0x9a9691)).monospacedDigit()
+                Text(updater.versionText).font(Theme.body(11)).foregroundStyle(Theme.color(0x9a9691)).monospacedDigit().fixedSize()
+              }
+              SearchField()
             }
             .frame(width: 280, alignment: .leading)
             Spacer(minLength: 0)
@@ -21,7 +24,7 @@ struct TopBar: View {
                         Rectangle().fill(Theme.line).frame(width: 1, height: 22).padding(.horizontal, 4)
                     }
                     ViewSwitchButton(mode: m, active: model.mode == m) {
-                        withAnimation(.spring(duration: 0.35)) { model.mode = m }
+                        withAnimation(.spring(duration: 0.35)) { model.mode = m; model.row = nil; model.creatorOpen = nil; model.query = "" }
                     }
                 }
             }

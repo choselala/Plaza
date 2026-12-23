@@ -12,6 +12,8 @@ struct LibrarySnapshot: Codable {
     var subscriptions: [Item]
     var watchLater: [Item]
     var pools: [Pool]
+    var channels: [YouTubeAPI.Channel]? // everyone he follows, for Creators
+    var more: [Item]?                   // their newest that don't fit in Subscriptions
     var watchLaterProblem: String?      // set when Watch Later couldn't be read; the list is then the last good one
 }
 
@@ -49,6 +51,20 @@ enum LiveLibrary {
         }
     }
 
+    /// Without dead, live and short ones, and with length and language.
+    static func finished(_ items: [Item], _ api: YouTubeAPI) async throws -> [Item] {
+        let alive = items.filter { !isDead($0) }
+        let details = try await api.videoDetails(alive.map(\.sourceID))
+        return alive.compactMap { i in
+            var i = i
+            if let d = details[i.sourceID] {
+                if d.live || (d.duration ?? 999) < 61 { return nil }
+                i.duration = d.duration; i.language = d.language
+            }
+            return i
+        }
+    }
+
     /// `previous` keeps the last good Watch Later when YouTube refuses the list.
     static func fetch(previous: LibrarySnapshot? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) async throws -> LibrarySnapshot {
         let api = YouTubeAPI()
@@ -62,7 +78,6 @@ enum LiveLibrary {
         var seen = Set<String>()
         var uploads = perChannel.flatMap { $0 }.filter { !isDead($0) && seen.insert($0.sourceID).inserted }
         uploads.sort { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
-        uploads = Array(uploads.prefix(90))
 
         // Own playlists → Random 10 pools.
         let playlists = try await api.myPlaylists().filter { $0.count > 0 }
@@ -98,21 +113,13 @@ enum LiveLibrary {
             }
         }
 
-        // Durations, language and live flag for the subscription shelf (≤ 2 API calls).
-        let details = (try? await api.videoDetails(uploads.map(\.sourceID))) ?? [:]
-        uploads = uploads.compactMap { i in
-            var i = i
-            if let d = details[i.sourceID] {
-                if d.live { return nil }
-                i.duration = d.duration; i.language = d.language
-                if (d.duration ?? 999) < 61 { i.kind = .short }
-            }
-            return i.kind == .short ? nil : i
-        }
+        // Durations, language and live flag for the subscription shelf (1 call per 50).
+        uploads = (try? await finished(uploads, api)) ?? uploads
 
         var allPools = pools
         if !watchLater.isEmpty { allPools.append(.init(title: "Watch later", items: watchLater)) }
-        return LibrarySnapshot(fetched: Date(), subscriptions: uploads, watchLater: watchLater, pools: allPools, watchLaterProblem: problem)
+        return LibrarySnapshot(fetched: Date(), subscriptions: Array(uploads.prefix(90)), watchLater: watchLater, pools: allPools,
+                               channels: channels, more: Array(uploads.dropFirst(90)), watchLaterProblem: problem)
     }
 }
 

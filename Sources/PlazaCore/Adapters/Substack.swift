@@ -9,8 +9,9 @@ public struct Substack: Sendable {
         public var name: String
         public var subdomain: String
         public var paid: Bool
-        public init(id: String, name: String, subdomain: String, paid: Bool) {
-            self.id = id; self.name = name; self.subdomain = subdomain; self.paid = paid
+        public var picture: URL?
+        public init(id: String, name: String, subdomain: String, paid: Bool, picture: URL? = nil) {
+            self.id = id; self.name = name; self.subdomain = subdomain; self.paid = paid; self.picture = picture
         }
     }
 
@@ -39,17 +40,27 @@ public struct Substack: Sendable {
         return (j["publications"]?.array ?? []).compactMap { p in
             guard let id = p["id"]?.string, active.contains(id),
                   let sub = p["subdomain"]?.string, isSubdomain(sub) else { return nil }
-            return Publication(id: id, name: p["name"]?.string ?? sub, subdomain: sub, paid: paid.contains(id))
+            return Publication(id: id, name: p["name"]?.string ?? sub, subdomain: sub, paid: paid.contains(id), picture: p["logo_url"]?.string.flatMap(URL.init))
         }
     }
 
     static func isSubdomain(_ s: String) -> Bool { s.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil }
 
     /// The newest audio and video posts Adam can open. Text posts are hidden in Plaza.
-    public func mediaPosts(_ p: Publication) async throws -> [Item] {
-        let u = URL(string: "https://\(p.subdomain).substack.com/api/v1/archive?sort=new&limit=25")!
-        let (d, _) = try await net.get(u)
-        return Self.items(try JSONValue.parse(d), from: p)
+    /// 25 posts a page, text ones included.
+    public func mediaPosts(_ p: Publication, pages: Int = 1) async throws -> [Item] {
+        var out: [Item] = [], cursor: String?
+        for n in 0..<pages {
+            var c = URLComponents(string: "https://\(p.subdomain).substack.com/api/v1/archive")!
+            c.queryItems = [URLQueryItem(name: "sort", value: "new"), URLQueryItem(name: "limit", value: "25")] + (cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
+            do {
+                let j = try JSONValue.parse(try await net.get(c.url!).0)
+                out += Self.items(j, from: p)
+                cursor = Self.nextCursor(j)
+            } catch where n > 0 { break }       // the first page is worth keeping
+            if cursor == nil { break }
+        }
+        return out
     }
 
     public static func items(_ j: JSONValue, from p: Publication) -> [Item] {

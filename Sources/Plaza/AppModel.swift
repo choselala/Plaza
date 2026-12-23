@@ -32,6 +32,131 @@ final class AppModel {
     /// A source's own site on screen (PBS, Kanopy), and a page to open there instead of its first one.
     var site: Source?
     var sitePage: URL?
+    /// The row of Home shown as a full page, and the card at its top, so coming back from a video finds the same place.
+    var row: HomeRow?
+    var rowSpot: String?
+    func open(_ r: HomeRow) { rowSpot = nil; withAnimation(.easeInOut(duration: 0.25)) { row = r } }
+    func closeRow() { withAnimation(.easeInOut(duration: 0.25)) { row = nil } }
+
+    // Search: over everything already on this Mac, on every keystroke.
+    var query = "" { didSet { if query != oldValue { search() } } }
+    private(set) var results: [Item] = []
+    private(set) var searching = false
+    var searchSpot: String?
+    /// Goes up when ⌘F asks for the field.
+    var searchAsked = 0
+    @ObservationIgnored private var index = SearchIndex()
+    @ObservationIgnored private var indexing: Task<Void, Never>?
+    private func search() {
+        let on = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        searchSpot = nil
+        results = on ? index.search(query) : []
+        if searching != on { searching = on }
+    }
+    // Creators
+    private(set) var creators: [Creator] = []
+    var creatorOpen: String?
+    var creatorSpot: String?
+    private(set) var creatorLoading: String?
+    private(set) var creatorNote: String?
+    private(set) var choices = CreatorChoices()
+    private(set) var choicesNote = "Reading…"
+    @ObservationIgnored private var creatorCache = CreatorCache.load()
+    @ObservationIgnored private var keyHome: [String: Creator] = [:]
+    @ObservationIgnored private var watch: FolderWatch?
+    @ObservationIgnored private let files: ChoiceFiles = {
+        let d = UserDefaults.standard, id = d.string(forKey: "deviceID") ?? UUID().uuidString
+        d.set(id, forKey: "deviceID")
+        return ChoiceFiles(root: Paths.shared, device: id)
+    }()
+
+    func creator(of i: Item) -> Creator? {
+        Creators.sources.contains(i.source) ? keyHome[choices.home(of: Creators.key(i.creator))] : nil
+    }
+    func open(_ c: Creator) {
+        creatorSpot = nil; creatorNote = nil; query = ""
+        withAnimation(.easeInOut(duration: 0.25)) { mode = .creators; creatorOpen = c.id }
+    }
+    /// Esc while the empty search field has the cursor: the same as Esc anywhere else.
+    func goBack() { if mode == .creators { closeCreator() } else if mode == .home { closeRow() } }
+    func closeCreator() { withAnimation(.easeInOut(duration: 0.25)) { creatorOpen = nil } }
+    func addCreator(_ i: Item) {
+        let id = choices.home(of: Creators.key(i.creator))
+        if choices.hidden.contains(id) { decide(.hidden, id, "0") }
+        decide(.added, id, "1")
+    }
+
+    /// Saves one decision for all his Macs and shows it at once.
+    func decide(_ kind: CreatorChoices.Kind, _ id: String, _ value: String) {
+        do {
+            choices.apply(try files.write(kind, id, value, after: choices.clock))
+            if kind == .joined, creatorOpen == id { creatorOpen = nil }
+            reindex(after: 0)
+        } catch { choicesNote = "Couldn't save: \(error.localizedDescription)" }
+    }
+    private func readChoices() {
+        let files = files
+        Task {
+            let (events, waiting) = await Task.detached { files.read() }.value
+            var new = CreatorChoices(events)
+            if new.clock < choices.clock { new = choices }      // his newest decision isn't on disk yet
+            choicesNote = waiting > 0 ? "\(waiting) not downloaded yet" : "Up to date · \(events.count)"
+            if new != choices { choices = new; reindex(after: 0) }
+        }
+    }
+    private func startChoices() {
+        readChoices()
+        watch = FolderWatch(Paths.shared) { [weak self] in MainActor.assumeIsolated { self?.readChoices() } }
+    }
+
+    /// The latest 50 or so of one creator, at most hourly, only when their page is opened.
+    func loadMore(_ c: Creator) async {
+        if let p = creatorCache.pages[c.id], Date().timeIntervalSince(p.fetched) < 3600 { return }
+        creatorLoading = c.id; defer { if creatorLoading == c.id { creatorLoading = nil } }
+        let (items, failed) = await CreatorCache.fetch(c)
+        if creatorOpen == c.id { creatorNote = failed.isEmpty ? nil : failed.map(\.displayName).joined(separator: " and ") + " didn't load more" }
+        guard !items.isEmpty else { return }
+        // A platform that failed keeps what was loaded before, and is asked again next time.
+        let kept = creatorCache.pages[c.id]?.items.filter { failed.contains($0.source) } ?? []
+        creatorCache.pages[c.id] = .init(fetched: failed.isEmpty ? Date() : .distantPast, items: items + kept)
+        creatorCache.save()
+        reindex(after: 0)
+    }
+    /// Pictures of channels he doesn't follow, once each.
+    func loadCreatorPictures() async {
+        let ids = creators.filter { $0.picture == nil }.flatMap { $0.channelIDs.prefix(1) }
+        guard !ids.isEmpty, LiveLibrary.isConnected, let found = try? await YouTubeAPI().channelPictures(ids), !found.isEmpty else { return }
+        creatorCache.pictures.merge(found) { _, n in n }
+        creatorCache.save()
+        reindex(after: 0)
+    }
+
+    /// Rebuilds the search index and the creators off the main thread, a moment after a list changed.
+    private func reindex(after ms: Int = 100) {
+        indexing?.cancel()
+        indexing = Task {
+            if ms > 0 { try? await Task.sleep(for: .milliseconds(ms)) }
+            guard !Task.isCancelled else { return }
+            let all = subscriptions + moreUploads + savedForLater + allWatchLater + vimeoFeed + Source.allCases.flatMap { members[$0]?.items ?? [] }
+                + allPools.flatMap(\.items) + spots.values.map(\.item)
+            let pages = creatorCache.pages.mapValues(\.items), choices = choices
+            let lists = pools.map { (items: $0.items, music: isMusic($0.title)) }
+            let posts = subscriptions + moreUploads + [Source.patreon, .substack, .podcasts].flatMap { members[$0]?.items ?? [] }
+            let followed = channels.map { Creators.Followed(name: $0.title, channelID: $0.id, picture: $0.picture) }
+            let pictures = members.values.reduce(into: creatorCache.pictures) { $0.merge($1.pictures ?? [:]) { a, _ in a } }
+            let (new, people) = await Task.detached(priority: .userInitiated) {
+                (SearchIndex(all + pages.values.flatMap { $0 }),
+                 Creators.build(followed: followed, posts: posts, playlists: lists, more: pages, pictures: pictures, choices: choices))
+            }.value
+            guard !Task.isCancelled else { return }
+            if people != creators {
+                keyHome = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                withAnimation(.easeInOut(duration: 0.25)) { creators = people }
+            }
+            index = new
+            if searching { results = new.search(query) }
+        }
+    }
 
     // Toggles (persisted)
     var greyscale: Bool = UserDefaults.standard.bool(forKey: "greyscale") {
@@ -59,10 +184,12 @@ final class AppModel {
     var watched: Set<String> = []
 
     // Library: live YouTube when connected (cached in library.json), demo items otherwise.
-    var subscriptions: [Item] = DemoLibrary.subscriptions
-    var watchLater: [Item] = DemoLibrary.watchLater
+    var subscriptions: [Item] = DemoLibrary.subscriptions { didSet { reindex() } }
+    var watchLater: [Item] = DemoLibrary.watchLater { didSet { reindex() } }
+    var channels: [YouTubeAPI.Channel] = []
+    var moreUploads: [Item] = []
     var randomTen: [Item] = DemoLibrary.randomTen
-    var pools: [LibrarySnapshot.Pool] = []
+    var pools: [LibrarySnapshot.Pool] = [] { didSet { reindex() } }
     var isLive = false
     var refreshing = false
     var lastFetched: Date?
@@ -74,7 +201,7 @@ final class AppModel {
 
     /// Playlists added to or taken out of the Music view by hand; the rest go by name.
     var musicChoice: [String: Bool] = UserDefaults.standard.dictionary(forKey: "musicChoice") as? [String: Bool] ?? [:] {
-        didSet { UserDefaults.standard.set(musicChoice, forKey: "musicChoice") }
+        didSet { UserDefaults.standard.set(musicChoice, forKey: "musicChoice"); reindex() }
     }
     func isMusic(_ title: String) -> Bool { musicChoice[title] ?? MusicPlaylists.isMusic(title) }
     var musicPools: [LibrarySnapshot.Pool] {
@@ -102,13 +229,13 @@ final class AppModel {
     var watchLaterProblem: String?
 
     // Vimeo: its own small cache, so either service can fail without touching the other's shelf.
-    var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache()
+    var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache() { didSet { reindex() } }
     var vimeoError: String?
     private var vimeoRefreshing = false
     var vimeoFeed: [Item] { vimeo?.feed ?? [] }
 
     // Patreon, Substack, PBS, Podcasts and Kanopy, each with its own cache and its own error.
-    var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches()
+    var members: [Source: MemberSnapshot] = MemberLibrary.loadCaches() { didSet { reindex() } }
     var memberErrors: [Source: String] = [:]
     private var memberBusy: Set<Source> = []
 
@@ -122,6 +249,8 @@ final class AppModel {
     init() {
         UserDefaults.standard.set(Date(), forKey: "lastOpen")
         if let snap = LiveLibrary.loadCache() { apply(snap) }
+        reindex()
+        startChoices()
         Task { await refresh() }
     }
 
@@ -129,6 +258,7 @@ final class AppModel {
         var a = Set<String>(), b = Set<String>()
         subscriptions = snap.subscriptions.filter { a.insert($0.id).inserted }
         watchLater = snap.watchLater.filter { b.insert($0.id).inserted }
+        channels = snap.channels ?? []; moreUploads = snap.more ?? []
         pools = snap.pools
         watchLaterProblem = snap.watchLaterProblem
         lastFetched = snap.fetched

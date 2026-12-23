@@ -18,32 +18,18 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 30) {
                 if !model.newSinceLastOpen.isEmpty { NewStrip() }
                 if let spot = model.continueSpot { ContinueBar(spot: spot) }
-                Shelf(title: "Subscriptions", logo: .youtube, trailing: quebecNote) {
-                    ForEach(model.visibleSubscriptions) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, model.visibleSubscriptions)
-                }
-                Shelf(title: "Watch Later", logo: .youtube, trailing: watchLaterNote) {
-                    let later = model.savedForLater + model.allWatchLater.filter { !model.savedForLater.contains($0) }
-                    ForEach(later) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, later)
-                }
-                if !model.vimeoFeed.isEmpty {
-                    Shelf(logo: .vimeo) {
-                        ForEach(model.vimeoFeed) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, model.vimeoFeed)
-                    }
-                }
-                ForEach(MemberLibrary.sources.filter { !$0.usesSitePlayer }, id: \.self) { s in
-                    if let items = model.members[s]?.items, !items.isEmpty {
-                        Shelf(logo: s) {
-                            ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, items)
-                        }
-                    }
+                shelf(.subscriptions) { quebecNote }
+                shelf(.watchLater) { WatchLaterNote() }
+                ForEach([Source.vimeo] + MemberLibrary.sources.filter { !$0.usesSitePlayer }, id: \.self) { s in
+                    if !HomeRow.source(s).items(model).isEmpty { shelf(.source(s)) { EmptyView() } }
                 }
                 ForEach([Source.pbs, .kanopy], id: \.self) { s in
-                    let on = MemberLibrary.isConnected(s)
-                    Shelf(logo: s) {
+                    let on = MemberLibrary.isConnected(s), items = HomeRow.source(s).items(model)
+                    Shelf(logo: s, open: items.isEmpty ? nil : { model.open(.source(s)) }) {
                         SourceTile(source: s, note: on ? "Browse \(s == .pbs ? "PBS" : s.displayName)" : "Sign in", width: model.cardWidth) {
                             if on { model.site = s } else { openAccounts() }
                         }
-                        ForEach((model.members[s]?.items ?? []).prefix(60)) { CardView(item: $0, width: model.cardWidth) }
+                        ForEach(items.prefix(60)) { CardView(item: $0, width: model.cardWidth) }
                     }
                 }
                 if !unconnected.isEmpty {
@@ -65,11 +51,11 @@ struct HomeView: View {
         .scrollIndicators(.never)
     }
 
-    /// YouTube ends Plaza's Watch Later sign-in now and then; importing from Safari again fixes it.
-    @ViewBuilder private var watchLaterNote: some View {
-        if let why = model.watchLaterProblem {
-            PillButton(title: why, symbol: "exclamationmark.triangle", action: openAccounts)
-                .help("Settings → Accounts → YouTube → Import from Safari")
+    /// A row of cards whose heading opens the whole list.
+    private func shelf(_ r: HomeRow, @ViewBuilder note: () -> some View) -> some View {
+        let items = r.items(model)
+        return Shelf(title: r.title, logo: r.logo, trailing: note(), open: { model.open(r) }) {
+            ForEach(r.title == nil ? Array(items.prefix(60)) : items) { CardView(item: $0, width: model.cardWidth) }.environment(\.playQueue, items)
         }
     }
 
@@ -88,20 +74,34 @@ struct HomeView: View {
     }
 }
 
-/// A horizontal row headed by a logo, a title, or both.
+/// A horizontal row headed by a logo, a title, or both. With `open`, the heading is a button for the whole list.
 struct Shelf<Content: View, Trailing: View>: View {
     var title: String?
     var logo: Source?
     var trailing: Trailing
+    var open: (() -> Void)?
     var content: Content
-    init(title: String? = nil, logo: Source? = nil, trailing: Trailing, @ViewBuilder content: () -> Content) {
-        self.title = title; self.logo = logo; self.trailing = trailing; self.content = content()
+    @State private var hover = false
+    init(title: String? = nil, logo: Source? = nil, trailing: Trailing, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title; self.logo = logo; self.trailing = trailing; self.open = open; self.content = content()
+    }
+    private var heading: some View {
+        HStack(spacing: 14) {
+            if let logo { SourceLogo(source: logo) }
+            if let title { RowTitle(text: title) }
+            if open != nil {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(hover ? Theme.accent : Theme.muted)
+            }
+        }
+        .contentShape(Rectangle())
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                if let logo { SourceLogo(source: logo) }
-                if let title { RowTitle(text: title) }
+                if let open {
+                    Button(action: open) { heading }.buttonStyle(.plain).onHover { hover = $0 }
+                        .accessibilityLabel("Show all: \(title ?? logo?.displayName ?? "")")
+                } else { heading }
                 trailing
             }
             ScrollView(.horizontal) {
@@ -112,8 +112,8 @@ struct Shelf<Content: View, Trailing: View>: View {
     }
 }
 extension Shelf where Trailing == EmptyView {
-    init(title: String? = nil, logo: Source? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title: title, logo: logo, trailing: EmptyView(), content: content)
+    init(title: String? = nil, logo: Source? = nil, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, logo: logo, trailing: EmptyView(), open: open, content: content)
     }
 }
 

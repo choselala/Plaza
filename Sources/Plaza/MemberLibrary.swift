@@ -8,6 +8,7 @@ struct MemberSnapshot: Codable {
     var fetched: Date
     var items: [Item]           // newest first
     var creators: Int
+    var pictures: [String: URL]?    // by creator's name
     var problem: String?        // some creators failed while the others worked
 }
 
@@ -60,6 +61,19 @@ enum MemberLibrary {
         return Kanopy.hasAccess(j)
     }
 
+    /// Every publication he subscribes to.
+    @MainActor static func publications() async throws -> [Substack.Publication] {
+        var found: [Substack.Publication] = [], cursor: String?
+        for _ in 0..<10 {
+            let j = try await SiteSession.substack.json(Substack.subscriptionsURL(cursor: cursor))
+            guard j["publications"]?.array != nil else { throw SiteSession.Problem.unreadable("Substack") }
+            found += Substack.publications(j).filter { p in !found.contains { $0.id == p.id } }
+            guard let next = Substack.nextCursor(j), next != cursor else { break }
+            cursor = next
+        }
+        return found
+    }
+
     /// `old` fills in for a creator that fails this time.
     @MainActor static func fetch(_ s: Source, old: MemberSnapshot?) async throws -> MemberSnapshot {
         var items: [Item] = [], failed = 0, firstError: Error?, skipped = 0
@@ -72,27 +86,23 @@ enum MemberLibrary {
             if failed > 0, failed == list.count, let firstError { throw firstError }
         }
         let count: Int
+        var pictures: [String: URL] = [:]
         var first: [String] = []        // PBS: what he's watching and saved stays ahead of the newest episodes
         switch s {
         case .patreon:
             let all = Patreon.campaigns(try await SiteSession.patreon.json(Patreon.membershipsURL))
             let list = Array(all.prefix(40)); skipped = all.count - list.count; count = list.count
+            for c in list { pictures[c.name] = c.picture }
             try await each(list, name: \.name) { c in
                 let j = try await SiteSession.patreon.json(Patreon.postsURL(campaignID: c.id))
                 guard let posts = j["data"]?.array else { throw SiteSession.Problem.unreadable("Patreon") }
                 return posts.compactMap { Patreon.item(from: $0, creator: c.name) }
             }
         case .substack:
-            var found: [Substack.Publication] = [], cursor: String?
-            for _ in 0..<10 {
-                let j = try await SiteSession.substack.json(Substack.subscriptionsURL(cursor: cursor))
-                guard j["publications"]?.array != nil else { throw SiteSession.Problem.unreadable("Substack") }
-                found += Substack.publications(j).filter { p in !found.contains { $0.id == p.id } }
-                guard let next = Substack.nextCursor(j), next != cursor else { break }
-                cursor = next
-            }
+            let found = try await publications()
             let all = found.filter(\.paid) + found.filter { !$0.paid }        // paid ones first
             let list = Array(all.prefix(60)); skipped = all.count - list.count; count = list.count
+            for c in list { pictures[c.name] = c.picture }
             let api = Substack()
             try await each(list, name: \.name) { try await api.mediaPosts($0) }
         case .pbs:
@@ -123,14 +133,14 @@ enum MemberLibrary {
             return MemberSnapshot(fetched: Date(), items: all, creators: 2)
         case .podcasts:
             let l = try await Task.detached { try ApplePodcasts.library() }.value
-            return MemberSnapshot(fetched: Date(), items: l.items, creators: l.shows)       // already in order
+            return MemberSnapshot(fetched: Date(), items: l.items, creators: l.shows, pictures: l.pictures)       // already in order
         default: return MemberSnapshot(fetched: Date(), items: [], creators: 0)
         }
         var seen = Set<String>()
         items = items.filter { seen.insert($0.id).inserted }.sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
         items = first.compactMap { id in items.first { $0.id == id } } + items.filter { !first.contains($0.id) }
         let notes = [failed > 0 ? "\(failed) of \(count) didn't load" : nil, skipped > 0 ? "\(skipped) more not read" : nil].compactMap { $0 }
-        return MemberSnapshot(fetched: Date(), items: items, creators: count, problem: notes.isEmpty ? nil : notes.joined(separator: " · "))
+        return MemberSnapshot(fetched: Date(), items: items, creators: count, pictures: pictures, problem: notes.isEmpty ? nil : notes.joined(separator: " · "))
     }
 
     /// `headers` and `options` are what the asset was made with, for a second look at its playlist.
