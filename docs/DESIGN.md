@@ -43,9 +43,9 @@ The same values live in code: `Sources/PlazaCore/Design/Tokens.swift`. Bundle bo
 Append each anchor to the canvas URL above.
 
 ## Top bar (every screen except the player)
-Wordmark PLAZA (Michroma) · one pill holding seven view icons (Home, Creators, Genres, By length | Random 10,
-Tonight's bill, One at a time; active shows its name) · Québec flag toggle · B/W toggle · update button (visible only
-when an update exists; per Crate's `UpdateToolbarItem`).
+Wordmark PLAZA (Michroma) with the version under it · one pill holding eight view icons (Home, Creators, Genres, By length, Music | Random 10,
+Tonight's bill, One at a time; active shows its name) · Québec flag toggle · B/W toggle · update button (always there: check; green 5 s = up
+to date; maroon pulsing = install; blue = restart).
 
 ## Changes from the audit to apply to the screens
 - P04: the amber "Use Touch ID" button becomes a one-line hint: "Right-click the field, then AutoFill > Passwords".

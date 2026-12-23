@@ -3,7 +3,7 @@ import Observation
 import PlazaCore
 
 enum ViewMode: String, CaseIterable, Identifiable {
-    case home = "Home", creators = "Creators", genres = "Genres", length = "By length"
+    case home = "Home", creators = "Creators", genres = "Genres", length = "By length", music = "Music"
     case random = "Random 10", tonight = "Tonight's bill", oneAtATime = "One at a time"
     var id: String { rawValue }
     var symbol: String {
@@ -12,11 +12,13 @@ enum ViewMode: String, CaseIterable, Identifiable {
         case .creators: return "person.2"
         case .genres: return "square.stack"
         case .length: return "square.grid.3x3.middle.filled"
+        case .music: return "music.note"
         case .random: return "dice"
         case .tonight: return "ticket"
         case .oneAtATime: return "rectangle.portrait"
         }
     }
+    var emoji: String? { self == .music ? "🎵" : nil }
     /// Browse views first, then the "pick for me" views after a divider.
     var isPicker: Bool { self == .random || self == .tonight || self == .oneAtATime }
 }
@@ -59,11 +61,33 @@ final class AppModel {
         didSet { UserDefaults.standard.set(Array(ignoredPlaylists), forKey: "ignoredPlaylists") }
     }
 
+    /// Playlists added to or taken out of the Music view by hand; the rest go by name.
+    var musicChoice: [String: Bool] = UserDefaults.standard.dictionary(forKey: "musicChoice") as? [String: Bool] ?? [:] {
+        didSet { UserDefaults.standard.set(musicChoice, forKey: "musicChoice") }
+    }
+    func isMusic(_ title: String) -> Bool { musicChoice[title] ?? MusicPlaylists.isMusic(title) }
+    var musicPools: [LibrarySnapshot.Pool] {
+        let byTitle = Dictionary(pools.filter { isMusic($0.title) }.map { ($0.title, $0) }, uniquingKeysWith: { a, _ in a })
+        return MusicPlaylists.sorted(Array(byTitle.keys)).compactMap { byTitle[$0] }
+    }
+    private var allMusic: [Item] {
+        var seen = Set<String>()
+        return musicPools.flatMap(\.items).filter { seen.insert($0.id).inserted }
+    }
+    var musicCount: Int { allMusic.count }
+    /// Something not played since Plaza opened, while there is any.
+    func playRandomMusic() {
+        let all = allMusic
+        if let i = all.filter({ !watched.contains($0.id) }).randomElement() ?? all.randomElement() { play(i) }
+    }
+
     /// Previous launch time: uploads newer than this are "new since last open".
     let previousOpen: Date? = UserDefaults.standard.object(forKey: "lastOpen") as? Date
 
     /// Why the last YouTube refresh failed; nil once one works. Settings → Accounts shows it.
     var youtubeError: String?
+    /// Why Watch Later is out of date, in a few words.
+    var watchLaterProblem: String?
 
     // Vimeo: its own small cache, so either service can fail without touching the other's shelf.
     var vimeo: VimeoSnapshot? = VimeoLibrary.loadCache()
@@ -94,6 +118,7 @@ final class AppModel {
         subscriptions = snap.subscriptions.filter { a.insert($0.id).inserted }
         watchLater = snap.watchLater.filter { b.insert($0.id).inserted }
         pools = snap.pools
+        watchLaterProblem = snap.watchLaterProblem
         lastFetched = snap.fetched
         isLive = true
         pickRandomTen()
@@ -156,7 +181,7 @@ final class AppModel {
         if !force, let f = lastFetched, Date().timeIntervalSince(f) < 1800 { return }
         refreshing = true; defer { refreshing = false }
         do {
-            let snap = try await LiveLibrary.fetch { msg in Task { @MainActor in self.libraryNote = msg } }
+            let snap = try await LiveLibrary.fetch(previous: LiveLibrary.loadCache()) { msg in Task { @MainActor in self.libraryNote = msg } }
             LiveLibrary.save(snap)
             withAnimation(.easeInOut(duration: 0.4)) { apply(snap) }
             libraryNote = ""

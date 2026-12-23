@@ -18,6 +18,7 @@ struct PlazaApp: App {
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1100, minHeight: 720)
                 .task {
+                    updater.isIdle = { model.playing == nil && !model.showingPBS }
                     updater.start()
                     // Warm the engine once so the first play isn't a cold start (spike finding).
                     Task.detached(priority: .background) { if let y = try? await YtDlp.current() { await y.warmUp() } }
@@ -67,6 +68,7 @@ struct ContentView: View {
                         case .home: HomeView()
                         case .random: RandomTenView()
                         case .length: LengthView()
+                        case .music: MusicView()
                         case .oneAtATime: OneAtATimeView()
                         default: ComingView(mode: model.mode)
                         }

@@ -293,6 +293,15 @@ final class MemberTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([Source].self, from: Data(#"["supercast","podcasts","pbs"]"#.utf8)), [.podcasts, .podcasts, .pbs])
         XCTAssertEqual(String(decoding: try JSONEncoder().encode([Source.podcasts]), as: UTF8.self), #"["podcasts"]"#)
     }
+
+    func testMusicPlaylists() {
+        for t in ["Music - HAIM", "MUSIC RECORDED", "Music - Live & TV", "----- SORT Music - Liked"] { XCTAssertTrue(MusicPlaylists.isMusic(t), t) }
+        for t in ["RESEARCH - Music Production", "MUSIC - Interviews, Documentaries etc.", "Musicals", "FUNNY", ""] { XCTAssertFalse(MusicPlaylists.isMusic(t), t) }
+        XCTAssertEqual(MusicPlaylists.shortTitle("----- SORT Music - Liked"), "Liked")
+        XCTAssertEqual(MusicPlaylists.shortTitle("FUNNY"), "FUNNY")
+        XCTAssertEqual(MusicPlaylists.sorted(["Music - HAIM", "MUSIC RECORDED", "Music - Broadcast", "Music - Live & TV"]),
+                       ["Music - Live & TV", "MUSIC RECORDED", "Music - Broadcast", "Music - HAIM"])
+    }
 }
 
 private final class NetStub: URLProtocol {

@@ -256,6 +256,7 @@ final class AccountsModel {
         if m.youtubeError != nil { return (.bad, "Refresh failed") }
         guard hasJar else { return (.warn, "Connected · no Watch Later") }
         let n = m.isLive ? m.watchLater.count : 0
+        if let why = m.watchLaterProblem { return (.warn, "Watch Later: \(why.lowercased())") }
         // The list is read up to 400 videos.
         return n == 0 ? (.warn, "Connected · Watch Later empty") : (.ok, "Connected · \(n)\(n >= 400 ? "+" : "") in Watch Later")
     }
@@ -495,39 +496,30 @@ private struct PlazaUpdatesSection: View {
     @Environment(Updater.self) private var updater
     var body: some View {
         Section {
-            LabeledContent("Version", value: "\(updater.currentVersion) (\(updater.currentBuild))")
+            LabeledContent("Version", value: updater.versionText)
             HStack {
                 Text(status).font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 switch updater.phase {
-                case .available:
-                    Button("Restart to Update") { Task { await updater.install(resumeQuery: "") } }.buttonStyle(.borderedProminent)
-                case .failed:
-                    Button("Try Again") {
-                        Task { if updater.latest == nil { await updater.check() } else { await updater.install(resumeQuery: "") } }
-                    }
-                case .downloading, .installing:
-                    ProgressView(value: updater.progress).frame(width: 120)
-                default:
-                    Button("Check Now") { Task { await updater.check() } }.disabled(updater.phase == .checking)
+                case .available: Button("Install Update") { Task { await updater.prepare() } }.buttonStyle(.borderedProminent)
+                case .ready: Button("Restart to Update") { updater.restart() }.buttonStyle(.borderedProminent)
+                case .building, .checking: ProgressView().controlSize(.small)
+                default: Button("Check Now") { Task { await updater.check(asked: true) } }
                 }
             }
         } header: { Text("Updates") } footer: {
-            foot("Checks GitHub every 5 minutes. Restart to Update installs and relaunches.")
+            foot("Checks GitHub every 5 minutes. Restart or quit to install a new version.")
         }
     }
 
     private var status: String {
         switch updater.phase {
-        case .idle: return "Checks GitHub every 5 minutes"
+        case .idle: return updater.lastChecked.map { "Up to date · checked \(ago($0).lowercased())" } ?? "Checks GitHub every 5 minutes"
         case .checking: return "Checking…"
-        case .upToDate:
-            guard let t = updater.lastChecked else { return "Up to date" }
-            return "Up to date · checked \(ago(t).lowercased())"
-        case .available: return "Plaza \(updater.latest?.version ?? "") is available"
-        case .downloading: return "Downloading…"
-        case .installing: return "Installing…"
-        case .failed(let why): return why
+        case .available(let n): return "New: \(n.first ?? "")"
+        case .building: return "Preparing the new version…"
+        case .ready(let n): return "Ready: \(n.first ?? "")"
+        case .unavailable(let why), .failed(let why): return why
         }
     }
 }

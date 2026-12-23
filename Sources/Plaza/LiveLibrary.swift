@@ -12,6 +12,7 @@ struct LibrarySnapshot: Codable {
     var subscriptions: [Item]
     var watchLater: [Item]
     var pools: [Pool]
+    var watchLaterProblem: String?      // set when Watch Later couldn't be read; the list is then the last good one
 }
 
 enum LiveLibrary {
@@ -48,7 +49,8 @@ enum LiveLibrary {
         }
     }
 
-    static func fetch(log: @escaping @Sendable (String) -> Void = { _ in }) async throws -> LibrarySnapshot {
+    /// `previous` keeps the last good Watch Later when YouTube refuses the list.
+    static func fetch(previous: LibrarySnapshot? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) async throws -> LibrarySnapshot {
         let api = YouTubeAPI()
 
         // Subscriptions → newest long-form uploads.
@@ -66,7 +68,7 @@ enum LiveLibrary {
         let playlists = try await api.myPlaylists().filter { $0.count > 0 }
         let pools: [LibrarySnapshot.Pool] = await throttled(playlists, width: 8) { p in
             var ids = Set<String>()
-            let items = try await api.playlistItems(p.id, max: 50).filter { !isDead($0) && ids.insert($0.sourceID).inserted }.map { i -> Item in
+            let items = try await api.playlistItems(p.id, max: MusicPlaylists.isMusic(p.title) ? 300 : 50).filter { !isDead($0) && ids.insert($0.sourceID).inserted }.map { i -> Item in
                 var i = i; i.playlists = [p.title]; return i
             }
             return LibrarySnapshot.Pool(title: p.title, items: items)
@@ -74,7 +76,7 @@ enum LiveLibrary {
         log("\(pools.count) playlists")
 
         // Watch Later via the cookie jar (optional).
-        var watchLater: [Item] = []
+        var watchLater: [Item] = [], problem: String?
         if FileManager.default.fileExists(atPath: YtDlp.youtubeJar.path) {
             do {
                 let y = try await YtDlp.current()
@@ -87,7 +89,13 @@ enum LiveLibrary {
                 }.filter { !isDead($0) }
                 var wl = Set<String>(); watchLater = watchLater.filter { wl.insert($0.sourceID).inserted }
                 log("Watch later \(watchLater.count)")
-            } catch { log("Watch later failed: \(Redact.text(error.localizedDescription))") }
+            } catch {
+                watchLater = previous?.watchLater ?? []
+                let why = error.localizedDescription
+                // Signed out, YouTube says this private list "does not exist".
+                problem = why.contains("does not exist") || why.contains("Sign in") || why.contains("cookies") ? "Sign in again" : "Couldn't refresh"
+                log("Watch later failed: \(Redact.text(why))")
+            }
         }
 
         // Durations, language and live flag for the subscription shelf (≤ 2 API calls).
@@ -104,7 +112,7 @@ enum LiveLibrary {
 
         var allPools = pools
         if !watchLater.isEmpty { allPools.append(.init(title: "Watch later", items: watchLater)) }
-        return LibrarySnapshot(fetched: Date(), subscriptions: uploads, watchLater: watchLater, pools: allPools)
+        return LibrarySnapshot(fetched: Date(), subscriptions: uploads, watchLater: watchLater, pools: allPools, watchLaterProblem: problem)
     }
 }
 

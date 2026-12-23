@@ -1,7 +1,7 @@
 import SwiftUI
 import PlazaCore
 
-/// PLAZA wordmark · seven-view switcher in one pill · Québec · B/W · update button (only when an update exists).
+/// PLAZA wordmark · seven-view switcher in one pill · Québec · B/W · update button.
 struct TopBar: View {
     @Environment(AppModel.self) private var model
     @Environment(Updater.self) private var updater
@@ -9,11 +9,11 @@ struct TopBar: View {
     var body: some View {
         @Bindable var model = model
         HStack(spacing: 16) {
-            Text("PLAZA")
-                .font(Theme.display(18))
-                .tracking(3)
-                .foregroundStyle(Theme.text)
-                .frame(width: 140, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("PLAZA").font(Theme.display(18)).tracking(3).foregroundStyle(Theme.text)
+                Text(updater.versionText).font(Theme.body(11)).foregroundStyle(Theme.color(0x9a9691)).monospacedDigit()
+            }
+            .frame(width: 140, alignment: .leading)
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 ForEach(ViewMode.allCases) { m in
@@ -46,7 +46,7 @@ struct TopBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Black-and-white thumbnails")
-                UpdateToolbarItem()
+                UpdateButton()
             }
             .frame(width: 140, alignment: .trailing)
         }
@@ -64,7 +64,7 @@ struct ViewSwitchButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: mode.symbol).font(.system(size: 15, weight: .medium))
+                if let e = mode.emoji { EmojiIcon(emoji: e, light: !active) } else { Image(systemName: mode.symbol).font(.system(size: 15, weight: .medium)) }
                 if active { Text(mode.rawValue).font(Theme.body(13, .bold)).fixedSize() }
             }
             .padding(.horizontal, active ? 16 : 11)
