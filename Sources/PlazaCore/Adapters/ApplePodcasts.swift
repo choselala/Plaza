@@ -6,12 +6,13 @@ import SQLite3
 /// An episode's audio address is a credential for those shows, so it is looked up at play time and never kept.
 public enum ApplePodcasts {
     public enum Problem: LocalizedError, Equatable {
-        case notReadable, noLibrary, changed, empty, gone
+        case notReadable, noLibrary, empty, gone
+        case changed(String)        // the missing table or column, or SQLite's own words: never his data
         public var errorDescription: String? {
             switch self {
             case .notReadable: return "macOS didn't let Plaza read Podcasts. Turn on Full Disk Access, then reopen Plaza"
             case .noLibrary: return "Podcasts has no library on this Mac yet. Open Podcasts once"
-            case .changed: return "Podcasts changed its library. Plaza needs an update"
+            case .changed(let what): return "Podcasts changed its library (\(what)). Plaza needs an update"
             case .empty: return "No followed shows on this Mac. Open Podcasts and check it syncs"
             case .gone: return "Podcasts no longer has this episode"
             }
@@ -25,24 +26,30 @@ public enum ApplePodcasts {
 
     public struct Library: Sendable { public let shows: Int; public let items: [Item] }
 
-    /// The newest episodes of every followed show. Subscriber-only episodes have no address Plaza can play, so they are left out.
+    /// Each followed show's latest episode, newest first, then the older ones: an hourly show can't fill the row.
+    /// Subscriber-only episodes have no address Plaza can play, so they are left out.
     public static func library(perShow: Int = 10, at url: URL = libraryURL) throws -> Library {
         try withCopy(of: url) { db in
             let p = try columns(db, "ZMTPODCAST"), e = try columns(db, "ZMTEPISODE")
-            guard p.isSuperset(of: ["Z_PK", "ZTITLE", "ZSUBSCRIBED"]),
-                  e.isSuperset(of: ["ZPODCAST", "ZUUID", "ZTITLE", "ZPUBDATE", "ZENCLOSUREURL"]) else { throw Problem.changed }
+            let missing = ["Z_PK", "ZTITLE", "ZSUBSCRIBED"].filter { !p.contains($0) }.map { "show \($0)" }
+                + ["Z_PK", "ZPODCAST", "ZUUID", "ZTITLE", "ZPUBDATE"].filter { !e.contains($0) }.map { "episode \($0)" }
+            guard missing.isEmpty else { throw Problem.changed("no " + missing.joined(separator: ", ")) }
+            let media = try Media(db, episode: e)
             let shows = try rows(db, "SELECT COUNT(*) FROM ZMTPODCAST WHERE ZSUBSCRIBED = 1").first?[0].flatMap(Int.init) ?? 0
             guard shows > 0 else { throw Problem.empty }
             func optional(_ t: String, _ c: String, _ have: Set<String>) -> String { have.contains(c) ? "\(t).\(c)" : "NULL" }
             let found = try rows(db, """
-                SELECT uuid, title, pub, dur, show, address, epArt, showArt, showImage FROM (
-                  SELECT e.ZUUID uuid, e.ZTITLE title, e.ZPUBDATE pub, \(optional("e", "ZDURATION", e)) dur, p.ZTITLE show,
-                         e.ZENCLOSUREURL address, \(optional("e", "ZARTWORKTEMPLATEURL", e)) epArt,
-                         \(optional("p", "ZARTWORKTEMPLATEURL", p)) showArt, \(optional("p", "ZIMAGEURL", p)) showImage,
-                         ROW_NUMBER() OVER (PARTITION BY e.ZPODCAST ORDER BY e.ZPUBDATE DESC) n
-                  FROM ZMTEPISODE e JOIN ZMTPODCAST p ON p.Z_PK = e.ZPODCAST
-                  WHERE p.ZSUBSCRIBED = 1 AND e.ZUUID IS NOT NULL AND e.ZTITLE <> '' AND e.ZENCLOSUREURL LIKE 'http%')
-                WHERE n <= \(max(1, perShow)) ORDER BY pub DESC
+                SELECT uuid, title, pub, dur, show, address, epArt, showArt, showImage, kinds FROM (
+                  SELECT *, ROW_NUMBER() OVER (PARTITION BY podcast ORDER BY pub DESC) n FROM (
+                    SELECT e.ZUUID uuid, e.ZTITLE title, e.ZPUBDATE pub, e.ZPODCAST podcast, p.ZTITLE show,
+                           \(media.address) address, \(media.duration) dur, \(media.kinds) kinds,
+                           \(optional("e", "ZARTWORKTEMPLATEURL", e)) epArt,
+                           \(optional("p", "ZARTWORKTEMPLATEURL", p)) showArt, \(optional("p", "ZIMAGEURL", p)) showImage
+                    FROM ZMTEPISODE e JOIN ZMTPODCAST p ON p.Z_PK = e.ZPODCAST
+                    WHERE p.ZSUBSCRIBED = 1 AND e.ZUUID IS NOT NULL AND e.ZTITLE <> ''
+                      AND IFNULL(\(optional("e", "ZDRMKEYURI", e)), '') = '')
+                  WHERE address LIKE 'http%')
+                WHERE n <= \(max(1, perShow)) ORDER BY n = 1 DESC, pub DESC
                 """)
             return Library(shows: shows, items: found.compactMap { r in
                 guard let id = r[0], let title = r[1] else { return nil }
@@ -50,7 +57,7 @@ public enum ApplePodcasts {
                 let ext = r[5].flatMap(URL.init(string:))?.pathExtension.lowercased() ?? ""
                 return Item(source: .podcasts, sourceID: id, title: title, creator: r[4] ?? "Podcast",
                             published: r[2].flatMap(Double.init).map(Date.init(timeIntervalSinceReferenceDate:)),
-                            duration: seconds > 0 ? seconds : nil, kind: ["mp4", "m4v", "mov"].contains(ext) ? .video : .audio,
+                            duration: seconds > 0 ? seconds : nil, kind: r[9]?.lowercased().contains("video") == true || ["mp4", "m4v", "mov"].contains(ext) ? .video : .audio,
                             thumbnail: r[6...8].lazy.compactMap { $0.flatMap(artwork) }.first)
             })
         }
@@ -58,7 +65,10 @@ public enum ApplePodcasts {
 
     /// The episode's audio address, at play time only.
     public static func stream(_ uuid: String, at url: URL = libraryURL) throws -> URL {
-        let address = try withCopy(of: url) { try rows($0, "SELECT ZENCLOSUREURL FROM ZMTEPISODE WHERE ZUUID = ?1", uuid).first?[0] }
+        let address = try withCopy(of: url) { db in
+            let media = try Media(db, episode: try columns(db, "ZMTEPISODE"))
+            return try rows(db, "SELECT \(media.address) FROM ZMTEPISODE e WHERE e.ZUUID = ?1", uuid).first?[0]
+        }
         // macOS refuses plain http; podcast hosts answer on https too.
         guard var c = address.flatMap(URLComponents.init(string:)), ["http", "https"].contains(c.scheme?.lowercased()) else { throw Problem.gone }
         c.scheme = "https"
@@ -73,6 +83,28 @@ public enum ApplePodcasts {
         guard var c = URLComponents(string: filled), c.scheme == "https", c.user == nil else { return nil }
         c.query = nil
         return c.url
+    }
+
+    /// Where an episode's audio is written down: its own table since macOS 27, a column of the episode before.
+    /// Blueprint: PodcastsFoundation.framework/Resources/MTLibrary.momd.
+    private struct Media {
+        var address: String, duration = "NULL", kinds = "NULL"
+        init(_ db: OpaquePointer, episode e: Set<String>) throws {
+            let m = try columns(db, "ZMTMEDIAENCLOSURE")
+            if m.isSuperset(of: ["Z_PK", "ZEPISODE", "ZREMOTEURL"]) {
+                func pick(_ c: String) -> String {
+                    guard m.contains(c) else { return "NULL" }
+                    // PSUB: only for the show's paying subscribers, through Apple's own player.
+                    let free = m.contains("ZPRICETYPE") ? "AND IFNULL(m.ZPRICETYPE, '') <> 'PSUB'" : ""
+                    let chosen = e.contains("ZCURRENTMEDIAENCLOSURE") ? "m.Z_PK = e.ZCURRENTMEDIAENCLOSURE DESC," : ""
+                    return "(SELECT m.\(c) FROM ZMTMEDIAENCLOSURE m WHERE m.ZEPISODE = e.Z_PK AND m.ZREMOTEURL LIKE 'http%' \(free) ORDER BY \(chosen) m.Z_PK LIMIT 1)"
+                }
+                address = pick("ZREMOTEURL"); duration = pick("ZDURATION"); kinds = pick("ZMEDIAKINDSSTRING")
+            } else if e.contains("ZENCLOSUREURL") {
+                address = "e.ZENCLOSUREURL"
+                if e.contains("ZDURATION") { duration = "e.ZDURATION" }
+            } else { throw Problem.changed("no episode address") }
+        }
     }
 
     // MARK: SQLite
@@ -90,7 +122,7 @@ public enum ApplePodcasts {
         try? fm.copyItem(at: URL(fileURLWithPath: url.path + "-wal"), to: URL(fileURLWithPath: copy.path + "-wal"))
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        guard sqlite3_open_v2(copy.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else { throw Problem.changed }
+        guard sqlite3_open_v2(copy.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else { throw Problem.changed("can't open") }
         return try body(db)
     }
 
@@ -101,14 +133,14 @@ public enum ApplePodcasts {
     private static func rows(_ db: OpaquePointer, _ sql: String, _ value: String? = nil) throws -> [[String?]] {
         var st: OpaquePointer?
         defer { sqlite3_finalize(st) }
-        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { throw Problem.changed }
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { throw Problem.changed(String(cString: sqlite3_errmsg(db))) }
         if let value { sqlite3_bind_text(st, 1, value, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) }
         var out: [[String?]] = []
         while true {
             switch sqlite3_step(st) {
             case SQLITE_ROW: out.append((0..<sqlite3_column_count(st)).map { i in sqlite3_column_text(st, i).map { String(cString: $0) } })
             case SQLITE_DONE: return out
-            default: throw Problem.changed
+            default: throw Problem.changed(String(cString: sqlite3_errmsg(db)))
             }
         }
     }

@@ -257,10 +257,10 @@ final class MemberTests: XCTestCase {
         func run(_ q: String) { XCTAssertEqual(sqlite3_exec(db, q, nil, nil, nil), SQLITE_OK, q) }
         run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")
         run("CREATE TABLE ZMTPODCAST (Z_PK INTEGER PRIMARY KEY, ZTITLE TEXT, ZSUBSCRIBED INTEGER, ZARTWORKTEMPLATEURL TEXT)")
-        run("CREATE TABLE ZMTEPISODE (ZPODCAST INTEGER, ZUUID TEXT, ZTITLE TEXT, ZPUBDATE REAL, ZDURATION REAL, ZENCLOSUREURL TEXT)")
+        run("CREATE TABLE ZMTEPISODE (Z_PK INTEGER PRIMARY KEY, ZPODCAST INTEGER, ZUUID TEXT, ZTITLE TEXT, ZPUBDATE REAL, ZDURATION REAL, ZENCLOSUREURL TEXT)")
         XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .empty) }
         run("INSERT INTO ZMTPODCAST VALUES (1,'Mine',1,'https://art.test/a/{w}x{h}bb.{f}?token=SECRET'), (2,'Unfollowed',0,NULL)")
-        run("INSERT INTO ZMTEPISODE VALUES (1,'a','Old',100,60,'http://x.test/SECRET/a.mp3'), (1,'b','New',300,NULL,'https://x.test/SECRET/b.mp4'), (1,'c','Middle',200,60,'https://x.test/c.mp3'), (1,'d','Subscribers',400,60,NULL), (2,'e','Other',500,60,'https://x.test/e.mp3')")
+        run("INSERT INTO ZMTEPISODE (ZPODCAST, ZUUID, ZTITLE, ZPUBDATE, ZDURATION, ZENCLOSUREURL) VALUES (1,'a','Old',100,60,'http://x.test/SECRET/a.mp3'), (1,'b','New',300,NULL,'https://x.test/SECRET/b.mp4'), (1,'c','Middle',200,60,'https://x.test/c.mp3'), (1,'d','Subscribers',400,60,NULL), (2,'e','Other',500,60,'https://x.test/e.mp3')")
         let l = try ApplePodcasts.library(perShow: 2, at: file)
         XCTAssertEqual(l.shows, 1)
         XCTAssertEqual(l.items.map(\.sourceID), ["b", "c"])
@@ -270,8 +270,23 @@ final class MemberTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(l.items), as: UTF8.self).contains("SECRET"))
         XCTAssertEqual(try ApplePodcasts.stream("a", at: file).absoluteString, "https://x.test/SECRET/a.mp3")
         XCTAssertThrowsError(try ApplePodcasts.stream("zz", at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .gone) }
+        run("INSERT INTO ZMTPODCAST VALUES (3,'Weekly',1,NULL); INSERT INTO ZMTEPISODE (ZPODCAST, ZUUID, ZTITLE, ZPUBDATE, ZENCLOSUREURL) VALUES (3,'w','Weekly',50,'https://x.test/w.mp3')")
+        XCTAssertEqual(try ApplePodcasts.library(at: file).items.map(\.sourceID), ["b", "w", "c", "a"], "each show's latest first")
+        run("DELETE FROM ZMTPODCAST WHERE Z_PK = 3; DELETE FROM ZMTEPISODE WHERE ZUUID = 'w'")
+        // macOS 27: the address has its own table. A subscriber-only file never wins; the chosen one does.
+        run("ALTER TABLE ZMTEPISODE DROP COLUMN ZENCLOSUREURL; ALTER TABLE ZMTEPISODE DROP COLUMN ZDURATION; ALTER TABLE ZMTEPISODE ADD COLUMN ZCURRENTMEDIAENCLOSURE INTEGER")
+        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .changed("no episode address")) }
+        run("CREATE TABLE ZMTMEDIAENCLOSURE (Z_PK INTEGER PRIMARY KEY, ZEPISODE INTEGER, ZREMOTEURL TEXT, ZDURATION REAL, ZMEDIAKINDSSTRING TEXT, ZPRICETYPE TEXT)")
+        run("INSERT INTO ZMTMEDIAENCLOSURE VALUES (1,1,'https://x.test/a.mp3',60,'audio','STDQ'), (2,2,'https://x.test/b1.mp3',90,'audio','STDQ'), (3,2,'https://x.test/b2.m3u8',91,'video','STDQ'), (4,4,'https://x.test/d.mp3',60,'audio','PSUB')")
+        run("UPDATE ZMTEPISODE SET ZCURRENTMEDIAENCLOSURE = 3 WHERE Z_PK = 2; UPDATE ZMTEPISODE SET ZCURRENTMEDIAENCLOSURE = 4 WHERE Z_PK = 4")
+        let new = try ApplePodcasts.library(at: file)
+        XCTAssertEqual(new.items.map(\.sourceID), ["b", "a"])
+        XCTAssertEqual(new.items.map(\.duration), [91, 60])
+        XCTAssertEqual(new.items.map(\.kind), [.video, .audio])
+        XCTAssertEqual(try ApplePodcasts.stream("b", at: file).lastPathComponent, "b2.m3u8")
+        XCTAssertThrowsError(try ApplePodcasts.stream("d", at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .gone) }
         run("ALTER TABLE ZMTEPISODE RENAME COLUMN ZUUID TO ZOTHER")
-        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .changed) }
+        XCTAssertThrowsError(try ApplePodcasts.library(at: file)) { XCTAssertEqual($0 as? ApplePodcasts.Problem, .changed("no episode ZUUID")) }
     }
 
     func testOldSourceNameStillReads() throws {

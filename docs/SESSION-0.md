@@ -36,9 +36,8 @@ Plaza reads YouTube cookies from Safari's cookie file, which macOS protects.
 2. In the app → **Generate an access token** → **Authenticated (you)** → scopes **Public** and **Private** → Generate.
 3. Copy the token. In Plaza: Settings → Accounts → Vimeo → paste it → **Connect**.
 
-## 5. Supercast feed (2 minutes)
-1. Sign in at supercast.com → your subscriptions → the show → copy the **private RSS feed** link.
-2. In Plaza: Settings → Accounts → Supercast → paste it → **Add Feed**.
+## 5. Apple Podcasts (one click)
+In Plaza: Settings → Accounts → Apple Podcasts → **Connect**. It needs Full Disk Access, like the Safari import.
 
 ## 6. Patreon, Substack, PBS
 In Plaza: Settings → Accounts → **Sign In…** next to each one.

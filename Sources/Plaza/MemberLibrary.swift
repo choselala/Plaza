@@ -96,7 +96,7 @@ enum MemberLibrary {
             items = mine + items
         case .podcasts:
             let l = try await Task.detached { try ApplePodcasts.library() }.value
-            items = l.items; count = l.shows
+            return MemberSnapshot(fetched: Date(), items: l.items, creators: l.shows)       // already in order
         default: return MemberSnapshot(fetched: Date(), items: [], creators: 0)
         }
         var seen = Set<String>()
