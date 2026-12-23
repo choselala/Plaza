@@ -83,13 +83,16 @@ Read first, in this order: `docs/AUDIT.md` (Fable's resilience audit: the techni
 - Work autonomously: build, run, check the UI yourself (`screencapture -x /tmp/shot.png`, read it), fix, repeat.
 
 ## Status / Next steps
+- **2026-12-23 (m4): 0.9.1. Faster launch** (AdonisKit v0.3.2). `AppLog.start` looked the Mac's name up on the network and could hold the window back 30 s or more; it now
+  asks the kernel. Eight launches of separate copies on the m4, old and new in turn: old 0.54 to 2.79 s to the first window, new 0.38 to 0.53 s. 41 tests.
+  Not checked: the 30 s case itself (it didn't come back), the M5.
 - **2026-12-23 (m4): 0.9.0. Topics tab** (decisions 30–32). `Topics/Topics.swift` (PlazaCore) has the 24 topics with the hint each gives the model, the question, and
   what lands on a page; `Topics/ModelRunner.swift` asks ChatGPT through `codex` inside ChatGPT.app (stdin, no tools, empty folder; `claude -p` when a Claude model is picked).
   `AppModel.sortTopics`: 120 items per question, 3 at once, at most 80 a day; nothing is sent until every choice file has arrived from iCloud. Answers are shared in
   `Claude/Apps/Plaza/data/topics/<Mac>` (hashes and topics only). Settings → Models. Right-click → Topics corrects one item or everything by its creator. Creator pictures:
   `Faces.swift`. 41 tests. Checked on the m4 in a separate copy: 2,993 items in under 4 minutes and 25 questions, a correction, a left-out playlist, the Models tab.
   **Not checked: a Claude model, signing in from Settings, YouTube channel logos (the copy had no sign-in), the right-click menus by hand, two real Macs, the M5.**
-  Test copies: also change `Paths.bundleID`, or the copy asks for the real Keychain items. `AppLog.start` can wait 30 s or more on `ProcessInfo.hostName` (AdonisKit).
+  Test copies: also change `Paths.bundleID`, or the copy asks for the real Keychain items.
 - **2026-12-23 (m4): 0.8.0. Creators tab** (decision 28). `Creators/Creators.swift` (PlazaCore) decides who is one and joins names ("Pivot with Kara…" = "Pivot") and
   doubled episodes; its lists are only the general defaults. Adam's own choices are events in iCloud Drive (`Claude/Apps/Plaza/data/user/<Mac>/events`,
   `CreatorChoices`; state in Settings → Advanced). `CreatorLibrary.swift` loads about 50 more when a page is opened, at most hourly per creator, and
